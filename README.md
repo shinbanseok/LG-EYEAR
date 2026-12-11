@@ -112,8 +112,8 @@ All connections between the Node, World Model, Orchestrator, appliance simulator
 
 | Member | Role |
 | --- | --- |
-| Jungbin Song | AI agent and control systems, development management |
 | Banseok Shin | Edge AI and sensor systems (Node), server deployment |
+| Jungbin Song | AI agent and control systems, development management |
 | Hyochang Lee | Data fusion and simulation (World Model, appliance simulator, 3D simulation) |
 | Yewon Joung | Full-stack (mobile app and backend) |
 
