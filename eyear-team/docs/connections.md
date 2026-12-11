@@ -34,6 +34,6 @@ flowchart LR
 
 - 원본 영상·음성은 어떤 흐름에도 들어가지 않는다. ④는 인식한 텍스트, ⑩은 Node가 특징값만 남기고 사진·녹음은 버린다.
 - 방1만 실물 Node이고, 거실·방2·세탁실은 eyear-node의 가짜 송신기(`publisher.fake_sender --skip room1`)가 같은 형식으로 채운다.
-- 형식 문서: Node 메시지 [eyear-node docs/schema_v0.md](https://github.com/HY-LG-EYEAR/eyear-node/blob/main/docs/schema_v0.md),
-  WorldSnapshot 2.0 [eyear-worldmodel worldmodel/contract](https://github.com/HY-LG-EYEAR/eyear-worldmodel/tree/main/worldmodel/contract),
-  중앙 인터페이스 [eyear-orchestrator README](https://github.com/HY-LG-EYEAR/eyear-orchestrator#interfaces).
+- 형식 문서: Node 메시지 [eyear-node docs/schema_v0.md](../../eyear-node/docs/schema_v0.md),
+  WorldSnapshot 2.0 [eyear-worldmodel worldmodel/contract](../../eyear-worldmodel/worldmodel/contract),
+  중앙 인터페이스 [eyear-orchestrator README](../../eyear-orchestrator/README.md#interfaces).

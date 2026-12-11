@@ -1,6 +1,6 @@
 # LG EYEAR World Model
 
-Home-wide state and simulation for [EYEAR](https://github.com/HY-LG-EYEAR).
+Home-wide state and simulation for [EYEAR](../README.md).
 
 **Maintainer:** Hyochang Lee
 
@@ -35,7 +35,7 @@ Node ──MQTT──▶ World Model (worldmodel.live) ──HTTP──▶ Orche
 | Contract | Where |
 | --- | --- |
 | WorldSnapshot 2.0 (World Model → Orchestrator) | [`worldmodel/contract/`](worldmodel/contract/): Pydantic models, semantic checks, reference receiver, [JSON Schema](worldmodel/contract/json/WorldSnapshot_2_0.schema.json), [example](worldmodel/contract/examples/world_snapshot_2_0_example.json) |
-| Node messages (Node → World Model) | [eyear-node message specification](https://github.com/HY-LG-EYEAR/eyear-node/blob/main/docs/schema_v0.md), parsed by [`worldmodel/node_input.py`](worldmodel/node_input.py) |
+| Node messages (Node → World Model) | [eyear-node message specification](../eyear-node/docs/schema_v0.md), parsed by [`worldmodel/node_input.py`](worldmodel/node_input.py) |
 
 The Orchestrator keeps its own copy of the 2.0 contract (`orchestrator/contract.py`). This repository's JSON Schema is regenerated with `python -m worldmodel.contract.export`, and `tests/test_contract.py` fails if the committed schema is out of date.
 

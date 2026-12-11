@@ -3,7 +3,7 @@
 방마다 있는 Node(카메라·레이더·마이크)가 **1초마다** 자기 방 상태를 보낸다.
 
 - MQTT 토픽: `eyear/v0/{room_id}/state`
-- 형식: Node schema **0.2** ([eyear-node docs/schema_v0.md](https://github.com/HY-LG-EYEAR/eyear-node/blob/main/docs/schema_v0.md)). 0.1도 받는다
+- 형식: Node schema **0.2** ([eyear-node docs/schema_v0.md](../../../eyear-node/docs/schema_v0.md)). 0.1도 받는다
 - 받는 코드: [`worldmodel/node_input.py`](../../worldmodel/node_input.py)
 
 ## 한 메시지에 들어 있는 것

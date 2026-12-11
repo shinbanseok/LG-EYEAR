@@ -1,6 +1,6 @@
 # LG EYEAR Orchestrator
 
-Role-based agents and central decision-making for [EYEAR](https://github.com/HY-LG-EYEAR).
+Role-based agents and central decision-making for [EYEAR](../README.md).
 
 **Maintainer: Jungbin Song**
 

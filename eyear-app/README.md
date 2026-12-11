@@ -1,6 +1,6 @@
 # LG EYEAR Application
 
-Mobile app and application backend for [EYEAR](https://github.com/HY-LG-EYEAR).
+Mobile app and application backend for [EYEAR](../README.md).
 
 **Maintainer:** Yewon Joung
 
@@ -11,7 +11,7 @@ Residents use the app to set up their home and family, connect the room Node, an
 - **Home and floor plan:** search an apartment complex, load its floor plan, and edit rooms and furniture. Devices are placed on the plan.
 - **Devices and routines:** register appliances, control them from per-device screens built from the server's device catalog, and create routines.
 - **Family:** add family members with their EYEAR identity (`MEMBER_A`, …) and preferred temperature.
-- **Node connection and enrollment:** pair with the room's Node by scanning its QR code, then enroll each member's face and voice. Photos and voice clips go directly from the phone to the Node over home Wi-Fi (`:8770`, 6-digit pairing code). The Node stores only features and discards the media; nothing biometric reaches the backend or the cloud. See [`app/src/lib/node.ts`](app/src/lib/node.ts) and the [Node enrollment API](https://github.com/HY-LG-EYEAR/eyear-node/blob/main/docs/enroll_api.md).
+- **Node connection and enrollment:** pair with the room's Node by scanning its QR code, then enroll each member's face and voice. Photos and voice clips go directly from the phone to the Node over home Wi-Fi (`:8770`, 6-digit pairing code). The Node stores only features and discards the media; nothing biometric reaches the backend or the cloud. See [`app/src/lib/node.ts`](app/src/lib/node.ts) and the [Node enrollment API](../eyear-node/docs/enroll_api.md).
 - **Who is where:** shows family members on the floor plan from World Model snapshots.
 
 ## How it connects to EYEAR

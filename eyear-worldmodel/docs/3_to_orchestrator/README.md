@@ -1,6 +1,6 @@
 # ③ World Model → Orchestrator : 보내는 것
 
-**WorldSnapshot 2.0** — 집 전체 상태 한 장. HTTP `POST /v2/world/sessions`로 세션을 등록한 뒤 `POST /v2/world/snapshots`로 보낸다 (`worldmodel/live.py`). 받는 쪽은 [eyear-orchestrator](https://github.com/HY-LG-EYEAR/eyear-orchestrator).
+**WorldSnapshot 2.0** — 집 전체 상태 한 장. HTTP `POST /v2/world/sessions`로 세션을 등록한 뒤 `POST /v2/world/snapshots`로 보낸다 (`worldmodel/live.py`). 받는 쪽은 [eyear-orchestrator](../../../eyear-orchestrator/README.md).
 
 ## 계약 파일 (전부 `worldmodel/contract/`)
 

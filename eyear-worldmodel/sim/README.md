@@ -2,7 +2,7 @@
 
 `index.html`을 더블클릭하면 브라우저에서 바로 열립니다. 서버나 설치는 필요 없습니다.
 
-시연·설명용으로 브라우저 안에서 전체 흐름을 흉내 내는 페이지입니다. 실제 시스템은 Python으로 구현되어 있습니다: World Model `worldmodel/live.py`(MQTT → WorldSnapshot 2.0 → 중앙 HTTP), 가전 시뮬레이터 `worldmodel/device_sim.py`, 중앙 판단 [eyear-orchestrator](https://github.com/HY-LG-EYEAR/eyear-orchestrator). 이 페이지의 스냅샷은 초기 0.1 형식이고, 중앙 판단은 `mock_orchestrator.js`가 흉내 냅니다.
+시연·설명용으로 브라우저 안에서 전체 흐름을 흉내 내는 페이지입니다. 실제 시스템은 Python으로 구현되어 있습니다: World Model `worldmodel/live.py`(MQTT → WorldSnapshot 2.0 → 중앙 HTTP), 가전 시뮬레이터 `worldmodel/device_sim.py`, 중앙 판단 [eyear-orchestrator](../../eyear-orchestrator/README.md). 이 페이지의 스냅샷은 초기 0.1 형식이고, 중앙 판단은 `mock_orchestrator.js`가 흉내 냅니다.
 
 - `index.html?t=64` : 64초 지점에서 시작합니다.
 - `index.html?play` : 열자마자 재생합니다.

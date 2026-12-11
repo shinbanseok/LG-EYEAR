@@ -2,15 +2,15 @@
 
 **EYEAR: Eyes and Ears for Proactive Home Appliance Orchestration Based on Residents' Location and State**
 
-Project overview and documents for [EYEAR](https://github.com/HY-LG-EYEAR) (Hanyang University, Fall 2026, CSE406 Software Engineering & ITE351 AI & Applications).
+Project overview, documents, and source code for EYEAR (Hanyang University, Fall 2026, CSE406 Software Engineering & ITE351 AI & Applications).
 
 EYEAR (EYE + EAR) is a distributed perception and proactive orchestration system meant to extend the contextual awareness of an AI home hub such as LG ThinQ ON. A room-level **EYEAR Node** combines a camera, microphone, speaker, and two mmWave radars with local pre-trained models and reports semantic observations instead of raw audio and video. A **World Model** fuses all rooms into one versioned home snapshot. Four role-based agents (Cleaning, Noise, Temperature, Lighting) make proposals, and a central **Orchestrator** accepts the ones that do not conflict, lets an LLM choose among the agents' options when they do (with a deterministic fallback), and validates every command before it is sent. When a resident appears to be resting, the system asks by voice whether they are going to sleep instead of guessing.
 
 ## Demo video
 
-[![EYEAR demonstration video](https://img.youtube.com/vi/Fpn5lfpRjtM/hqdefault.jpg)](https://youtu.be/Fpn5lfpRjtM)
+[![EYEAR demonstration video](https://img.youtube.com/vi/baNtI9T37t4/hqdefault.jpg)](https://www.youtube.com/watch?v=baNtI9T37t4)
 
-[Watch on YouTube](https://youtu.be/Fpn5lfpRjtM)
+[Watch on YouTube](https://www.youtube.com/watch?v=baNtI9T37t4)
 
 ## System
 
@@ -18,7 +18,7 @@ EYEAR (EYE + EAR) is a distributed perception and proactive orchestration system
 
 The Node processes everything on the device; only semantic room state and recognized text leave it. On AWS EC2, the MQTT broker connects the Node, the World Model, the Orchestrator, and the appliance simulator, and the Orchestrator sends validated commands to the (simulated) home appliances.
 
-![System architecture: EYEAR Node on the edge, MQTT broker, World Model, task-specific ML and AI Orchestrator on AWS EC2, and home appliances](https://github.com/HY-LG-EYEAR/LG-EYEAR/raw/main/docs/images/System_architecture.png)
+![System architecture: EYEAR Node on the edge, MQTT broker, World Model, task-specific ML and AI Orchestrator on AWS EC2, and home appliances](docs/images/System_architecture.png)
 
 - **Node** turns camera, microphone, and radar input into a room state message: who is there (face, or voice when the face is not visible), where (radar position), in what posture, whether they are resting, how bright and how loud the room is. In the dark the radars carry the identity recognized earlier. When a sensor is missing or unsure the Node sends `UNKNOWN` or a lower confidence. It speaks the Orchestrator's sentences and returns what it heard as text, including commands after the wake phrase "Hi LG".
 - **World Model** merges the room states, appliance states, and family profiles into one versioned home snapshot (WorldSnapshot 2.0). It only describes the home and marks what it does not know (unknown occupancy, stale evidence).
@@ -30,7 +30,7 @@ The Node processes everything on the device; only semantic room state and recogn
 
 Inside the Node, camera and microphone input go through pre-trained models, the radars and brightness through signal rules, and Room Fusion turns the results into one room state. In the cloud, four task-specific models (Cleaning, Noise, Temperature, Lighting) make proposals, and the AI Orchestrator merges them, arbitrates conflicts, and validates every command.
 
-![Detailed data flow: camera, radars and microphone through local perception and Room Fusion on the Node, MQTT topics, World Model, four task-specific ML models, AI Orchestrator, and devices](https://github.com/HY-LG-EYEAR/LG-EYEAR/raw/main/docs/images/Detailed_data_flow.png)
+![Detailed data flow: camera, radars and microphone through local perception and Room Fusion on the Node, MQTT topics, World Model, four task-specific ML models, AI Orchestrator, and devices](docs/images/Detailed_data_flow.png)
 
 ### Prototype scope
 
@@ -56,41 +56,42 @@ A summer evening. Residents A and B prefer 24 °C and 26 °C. Only Room 1 has th
 
 A "no", an unclear answer, or no answer leaves the lights and curtain unchanged; the other rules keep working.
 
-## Repositories
+## Repository layout
+
+The team built EYEAR in separate repositories under the HY-LG-EYEAR GitHub organization. This repository gathers them into one, each in its own folder with its commit history.
 
 **System components**
 
-| Repository | Purpose | Maintainer |
+| Folder | Purpose | Maintainer |
 | --- | --- | --- |
-| [eyear-node](https://github.com/HY-LG-EYEAR/eyear-node) | Room-level sensing, local perception, voice I/O, enrollment server | Banseok Shin |
-| [eyear-worldmodel](https://github.com/HY-LG-EYEAR/eyear-worldmodel) | Home-wide state, appliance simulator, and 3D simulation | Hyochang Lee |
-| [eyear-orchestrator](https://github.com/HY-LG-EYEAR/eyear-orchestrator) | Agents, learned models, and central orchestration | Jungbin Song |
-| [eyear-app](https://github.com/HY-LG-EYEAR/eyear-app) | Expo (React Native) mobile app and Spring Boot backend | Yewon Joung |
+| [eyear-node](eyear-node/) | Room-level sensing, local perception, voice I/O, enrollment server | Banseok Shin |
+| [eyear-worldmodel](eyear-worldmodel/) | Home-wide state, appliance simulator, and 3D simulation | Hyochang Lee |
+| [eyear-orchestrator](eyear-orchestrator/) | Agents, learned models, and central orchestration | Jungbin Song |
+| [eyear-app](eyear-app/) | Expo (React Native) mobile app and Spring Boot backend | Yewon Joung |
 
 **Project and team**
 
-| Repository | Purpose |
+| Folder | Purpose |
 | --- | --- |
-| [LG-EYEAR](https://github.com/HY-LG-EYEAR/LG-EYEAR) | Main repository: system overview, course documents, presentation, and demo video |
-| [eyear-team](https://github.com/HY-LG-EYEAR/eyear-team) | How the team coordinated (git-based inboxes read by each member's Claude Code agent), the connection map of all components, and the AWS EC2 server configuration (systemd services, Mosquitto, automatic deployment) |
-| [.github](https://github.com/HY-LG-EYEAR/.github) | Organization profile shown on the [HY-LG-EYEAR](https://github.com/HY-LG-EYEAR) GitHub page |
+| [docs](docs/) | Course documents: final report, LaTeX source, presentation, and figures |
+| [eyear-team](eyear-team/) | How the team coordinated (git-based inboxes read by each member's Claude Code agent), the connection map of all components, and the AWS EC2 server configuration (systemd services, Mosquitto, automatic deployment) |
 
 ## Documents
 
 ### CSE406 Software Engineering
 
-- [Final report (PDF)](https://github.com/HY-LG-EYEAR/LG-EYEAR/blob/main/docs/SE_G05_EYEAR_Final.pdf): requirements, specification, architecture design and implementation, use cases, and discussion
-- [LaTeX source (main.tex)](https://github.com/HY-LG-EYEAR/LG-EYEAR/blob/main/docs/main.tex)
-- Final presentation: [PDF](https://github.com/HY-LG-EYEAR/LG-EYEAR/blob/main/docs/SE_G05_EYEAR_Presentation.pdf) · [PowerPoint](https://github.com/HY-LG-EYEAR/LG-EYEAR/blob/main/docs/SE_G05_EYEAR_Presentation.pptx) (Korean)
+- [Final report (PDF)](docs/SE_G05_EYEAR_Final.pdf): requirements, specification, architecture design and implementation, use cases, and discussion
+- [LaTeX source (main.tex)](docs/main.tex)
+- Final presentation: [PDF](docs/SE_G05_EYEAR_Presentation.pdf) · [PowerPoint](docs/SE_G05_EYEAR_Presentation.pptx) (Korean)
 
 ### ITE351 AI & Applications
 
-- [Project page (Notion)](https://app.notion.com/p/LG-EYEAR-422af0b8b78680649540d6a01871888b)
-- [Video (YouTube)](https://www.youtube.com/watch?v=kNRLYjJxU-A)
+- [Blog (Notion)](https://app.notion.com/p/LG-EYEAR-6962a101490783e393608169f7fe2368)
+- [Blog explainer video (YouTube)](https://www.youtube.com/watch?v=80GSlGVpYoM)
 
 ## Status
 
-All connections between the Node, World Model, Orchestrator, appliance simulator, and app are implemented on both sides except the two app connections listed under Limitations; see [eyear-team connections](https://github.com/HY-LG-EYEAR/eyear-team/blob/main/docs/connections.md) (Korean).
+All connections between the Node, World Model, Orchestrator, appliance simulator, and app are implemented on both sides except the two app connections listed under Limitations; see [eyear-team connections](eyear-team/docs/connections.md) (Korean).
 
 ### Verification
 
@@ -116,4 +117,4 @@ All connections between the Node, World Model, Orchestrator, appliance simulator
 | Hyochang Lee | Data fusion and simulation (World Model, appliance simulator, 3D simulation) |
 | Yewon Joung | Full-stack (mobile app and backend) |
 
-Cross-component requests and updates were exchanged through git-based inboxes that each member's Claude Code agent reads at the start of a session. See [eyear-team](https://github.com/HY-LG-EYEAR/eyear-team).
+Cross-component requests and updates were exchanged through git-based inboxes that each member's Claude Code agent reads at the start of a session. See [eyear-team](eyear-team/).
