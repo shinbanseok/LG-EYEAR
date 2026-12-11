@@ -1,0 +1,3074 @@
+\documentclass[conference]{IEEEtran}
+
+\usepackage{cite}
+\usepackage{array}
+\usepackage{url}
+\def\UrlBreaks{\do\/\do\-\do\_\do\.}
+\usepackage{booktabs}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{adjustbox}
+\usepackage{tabularx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{placeins}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\fld}[1]{\texttt{\detokenize{#1}}}
+% Breakable typewriter text for long identifiers and paths (body text and tables only)
+\DeclareUrlCommand\brk{\urlstyle{tt}}
+% Image helper: shows the image if the file was uploaded to Overleaf,
+% otherwise a framed placeholder so that the document still compiles.
+\newcommand{\shot}[3]{%
+  \IfFileExists{#1}{\includegraphics[width=#2]{#1}}{%
+    \fbox{\parbox[c][2.6cm][c]{#2}{\centering\footnotesize Image placeholder:\\ #3\\ (upload \fld{#1})}}}}
+
+% 3D simulation screenshot: crop the scene bar at the bottom (about 6%)
+% and fit to half the text width; placeholder if the file is missing.
+\newcommand{\simshot}[2]{%
+  \IfFileExists{#1}{%
+    \adjustbox{trim={0pt} {.06\height} {0pt} {0pt},clip,width=0.49\textwidth}%
+      {\includegraphics{#1}}}{%
+    \shot{#1}{0.49\textwidth}{#2}}}
+
+\title{EYEAR: Eyes and Ears for Proactive Home Appliance Orchestration Based on Residents' Location and State}
+
+\author{
+\IEEEauthorblockN{Jungbin Song}
+\IEEEauthorblockA{
+Dept. Information Systems\\
+Hanyang University\\
+Seoul, Republic of Korea\\
+happysongjb@hanyang.ac.kr
+}
+\and
+\IEEEauthorblockN{Banseok Shin}
+\IEEEauthorblockA{
+Dept. Information Systems\\
+Hanyang University\\
+Seoul, Republic of Korea\\
+sbs000126@hanyang.ac.kr
+}
+\and
+\IEEEauthorblockN{Hyochang Lee}
+\IEEEauthorblockA{
+Dept. Information Systems\\
+Hanyang University\\
+Seoul, Republic of Korea\\
+hyo8993@hanyang.ac.kr
+}
+\and
+\IEEEauthorblockN{Yewon Joung}
+\IEEEauthorblockA{
+Dept. Information Systems\\
+Hanyang University\\
+Seoul, Republic of Korea\\
+jyw0495@hanyang.ac.kr
+}
+}
+
+\begin{document}
+\raggedbottom
+\maketitle
+
+\begin{center}
+\vspace{0.2em}
+{\small
+\textbf{Group: EYEAR}\\
+Topic: Proactive smart-home orchestration with distributed perception nodes and role-based agents\\
+Project organization: \url{https://github.com/HY-LG-EYEAR}
+}
+\end{center}
+
+\begin{abstract}
+Smart homes connect appliances and support user commands and
+scheduled routines, but coordinating devices around occupants'
+changing activities remains challenging. We propose \emph{EYEAR}
+(EYE + EAR), a distributed perception and proactive orchestration
+system intended to extend the contextual awareness of an AI home
+hub such as LG ThinQ ON. An EYEAR Node combines a camera,
+microphone, speaker, two mmWave radars, and local pretrained
+models, and reports timestamped semantic observations rather than
+raw audiovisual streams. A household World Model fuses the
+observations into a versioned whole-home snapshot. Four role-based
+agents (cleaning, noise, temperature, and lighting) with lightweight
+learned models produce structured proposals; a central orchestrator
+accepts proposals that do not conflict and, for each conflict, lets a
+language model select one of the options the agents proposed, with a
+deterministic fallback. Every resulting command is validated against
+device capabilities, freshness, manual overrides, and user
+restrictions. When an occupant appears to be resting, the system asks
+by voice whether the occupant is going to sleep instead of guessing,
+and the occupant can give direct voice commands. The demonstration is
+a household evening scenario with adaptive robot cleaning,
+activity-aware quiet coordination, and preference-based air
+conditioning. The central services (MQTT broker, World Model,
+appliance simulator, Orchestrator, and application backend) run
+continuously on one AWS EC2 instance with automatic deployment, and
+the physical Node connects to them from the home network. This final
+document covers the requirements, specification, architecture,
+implementation, use cases, and a discussion of the project. The
+course prototype uses one physical Node, simulated rooms and
+appliances, and a mobile application; it does not modify ThinQ ON
+firmware or control physical LG devices.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Smart Home, Multimodal Perception, mmWave Radar,
+Human Activity Recognition, Voice Interaction,
+Multi-Agent Orchestration, Context-Aware Planning
+\end{IEEEkeywords}
+
+\begin{table*}[!t]
+\caption{Role Assignments}
+\label{tab:roles}
+\centering
+\small
+\begin{tabular}{L{0.22\textwidth}L{0.12\textwidth}L{0.58\textwidth}}
+\toprule
+\textbf{Role} & \textbf{Name} & \textbf{Responsibilities} \\
+\midrule
+AI Agent \& Control Systems Engineer \& Customer
+& Jungbin Song
+& Designs and implements the four agents and the central
+orchestrator that turns the home-wide state into validated
+appliance commands and Node speech. \\
+
+Development Manager
+& Jungbin Song
+& Coordinates milestones, interface agreements, integration
+readiness, task tracking, and submission preparation. \\
+
+Edge AI \& Sensor Systems Engineer
+& Banseok Shin
+& Builds the in-room sensor Node, the on-device perception and
+voice input/output, and the cloud server deployment. \\
+
+Data Fusion \& Simulation Engineer
+& Hyochang Lee
+& Fuses Node messages into the home-wide World Model, builds the
+appliance simulator and the 3D smart-home simulation. \\
+
+Full-Stack Software Engineer \& User
+& Yewon Joung
+& Builds the mobile application and its backend. \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\section{Introduction}
+
+\subsection{Motivation and Background}
+
+Connected appliances can be operated through applications, voice
+commands, schedules, and sensor-triggered routines. Yet a
+collection of independently automated appliances may respond
+poorly when household activities change. For example, a robot
+vacuum that is about to enter a bedroom should not simply continue
+when someone has just walked in; it should step back to its dock,
+keep the unfinished room as remaining work, and come back when the
+room is empty again. Similarly, an occupant who has lain down to
+rest may justify keeping the vacuum out of the room, switching a
+nearby washing machine to a low-noise mode, and, once the occupant
+confirms that they are going to sleep, closing the curtains and
+turning off the lights. EYEAR focuses on translating occupants'
+observable context into coordinated appliance actions rather than
+solely detecting presence or issuing fixed commands.
+
+\subsection{Problem Statement and User Needs}
+
+A multi-room household needs to (1) determine which spaces are
+occupied and what broad activities may be occurring; (2) combine
+visual, acoustic, and spatial evidence without depending on
+perfect face recognition; (3) coordinate appliance tasks under
+changing room availability and disturbance constraints;
+(4) show why decisions were made and permit user overrides,
+including direct voice commands; (5) limit exposure of sensitive
+audiovisual data; and (6) confirm uncertain states, such as whether
+a resting occupant is going to sleep, by asking the occupant
+rather than guessing, while respecting each resident's stored
+preferences such as preferred temperature. These are proposed
+needs for an academic system concept, not verified requirements
+supplied by LG Electronics. The student prototype must also
+demonstrate the complete observation-to-action pipeline without
+proprietary appliance interfaces.
+
+\subsection{Related Software and Technical Context}
+
+LG Electronics has introduced ThinQ ON as a central AI home hub
+designed to integrate connected devices and provide services
+tailored to users' preferences and spatial contexts
+\cite{lg2024}. EYEAR builds on this AI Home vision by proposing
+distributed perception nodes that supply additional visual,
+acoustic, and spatial observations to a central home
+orchestration system. EYEAR does not claim that context-aware
+appliance orchestration is a new concept; its focus is integrating
+distributed sensing with testable action planning and replanning.
+
+For non-visual sensing, the ESPHome project provides software
+support for the HLK-LD2450, a 24\,GHz mmWave radar module designed
+for indoor motion target tracking. Its integration exposes target
+position, distance, angle, and speed measurements through a UART
+interface \cite{esphome_ld2450}. A companion module, the
+HLK-LD2410C, reports presence including motionless persons
+\cite{hlk_ld2410c}. Radar alone does not establish personal
+identity or recognize fine-grained activities. EYEAR therefore
+combines modality-specific observations to improve household
+context awareness.
+
+\subsection{System Concept, Boundary, and Terminology}
+
+\emph{EYEAR} denotes the complete proposed system.
+An \emph{EYEAR Node} is a room-level accessory containing a camera,
+microphone, speaker, mmWave radars, processing hardware, and local
+perception software. Separate vision, audio, and radar components
+analyze their inputs, and a fusion component produces structured
+\emph{room state messages}. Multiple Nodes feed the
+\emph{World Model}, which maintains occupants, rooms, and appliance
+states and sends a versioned whole-home \emph{WorldSnapshot} to the
+central service.
+
+\emph{Role-Based Agents} (cleaning, noise, temperature, and
+lighting) generate proposals: actions, restrictions on other
+agents' actions, and questions. The central \emph{Home
+Orchestrator}, conceptually associated with ThinQ ON, merges the
+proposals. Only when proposals conflict does a pretrained
+\emph{LLM Supervisor} select one of the conflicting options, through
+schema-validated structured output; deterministic checks govern
+what is executed. The LLM is not trained and cannot create new
+commands. The Orchestrator also composes the sentences a Node
+speaks and answers direct voice commands introduced by a wake
+phrase. An \emph{Appliance Simulator} stands in for the appliances:
+it executes commands and reports appliance states and results.
+An \emph{Application Layer} provides home, device, and routine
+management in a ThinQ-style mobile interface, and a browser-based
+\emph{3D Smart Home Simulation} visualizes rooms, occupants, and
+virtual appliances along the scenario.
+
+The \textbf{proposed product} uses multiple dedicated Nodes and
+the ThinQ ON ecosystem. The \textbf{course prototype} runs the
+Node on a laptop with attached radars; only Room~1 has a physical
+Node, and the other rooms are fed by simulated Nodes. The MQTT
+broker, World Model, appliance simulator, Orchestrator, and
+application backend run on one AWS EC2 instance
+(Section~\ref{sec:deploy}). The prototype excludes embedded hardware
+manufacturing, ThinQ ON firmware deployment, physical LG appliance
+control, and integration into the production LG ThinQ application.
+
+\section{Requirements}
+
+\subsection{Household Scenarios and User Interaction}
+
+\textbf{R-01 (Adaptive cleaning).}
+The system shall keep the remaining rooms of a cleaning routine
+as an ordered task list and shall not repeat rooms already
+completed. A vacuum shall start or resume cleaning a room only when
+current evidence confirms that the room is empty; an occupied room,
+an unknown occupancy, or an outdated empty report shall hold the
+work. When the next room of a plan that is already running becomes
+occupied before the vacuum enters it, the system shall arbitrate
+between continuing the plan and returning to the dock, record the
+choice and its reason, and return to the dock under the
+deterministic policy. The vacuum may pass through occupied spaces
+while returning. A held room shall be resumed after confirmed
+vacancy.
+
+\textbf{R-02 (Activity-aware quiet coordination).}
+When an occupant appears to be resting, the system shall apply
+R-01 to the vacuum (propose returning to the dock instead of
+entering the room, and hold any start while the room is not
+confirmed empty), switch a noisy neighboring appliance (the washing
+machine) to a low-noise mode instead of stopping it, and ask the
+occupant at most once per rest period whether they are going to
+sleep. The sleep automation shall close the curtains and turn off
+the lights only after an affirmative answer; a negative, ambiguous,
+or missing answer shall leave them unchanged. Direct voice commands
+are handled separately (R-27). A resting inference alone shall
+not establish sleep. Meeting-like quiet situations are outside the
+implemented scope.
+
+\textbf{R-03 (User control and explanations).}
+The system shall make observed states, agent proposals, selected
+actions, voice dialogue, and reasons for held or rejected actions
+inspectable. An operator shall be able to pause and resume
+automatic control and reset the central decision state; a pause
+shall not block direct voice commands. Explicit user restrictions
+and direct user commands shall supersede automatic plans.
+
+\subsection{EYEAR Node and Local Perception}
+
+\textbf{R-04 (Node composition).}
+The Node shall combine camera, microphone, speaker, mmWave radar,
+local processing, and a network interface as one logical room-level
+accessory. The prototype uses a laptop's camera, microphone,
+speaker, and processor with an HLK-LD2450 tracking radar and an
+HLK-LD2410C presence radar. Several Nodes shall be representable in
+one home; simulated Nodes use the same message format.
+
+\textbf{R-05 (Specialized local processing).}
+Visual, acoustic, and radar analysis shall be independently
+replaceable components using lightweight pretrained models or
+sensor processing. Fusion occurs after modality-specific
+observations are produced.
+
+\textbf{R-06 (Visual observations).}
+The vision component shall detect people and produce track,
+posture (standing, sitting, lying, walking, unknown), and activity.
+Resting shall be reported only when lying posture and image--text
+evidence agree for a configurable duration. Face recognition shall
+identify enrolled residents and report unknown otherwise.
+
+\textbf{R-07 (Acoustic observations).}
+The audio component shall produce acoustic context labels and
+transcribe speech locally only for replies and wake-phrase
+commands; raw audio shall not leave the Node. Speaker recognition
+may identify an enrolled resident from a reply or command when the
+face is not visible. Unavailable or ambiguous audio evidence shall
+be explicitly representable.
+
+\textbf{R-08 (mmWave observations).}
+The radar adapter shall read target positions and motion from the
+tracking radar and static presence from the presence radar, so that
+a motionless occupant remains represented as present. The system
+shall not assume that radar identifies individuals or determines
+fine posture.
+
+\textbf{R-09 (Multimodal fusion).}
+The Node shall align timestamps, convert positions into a
+documented room frame, and associate camera and radar tracks. When
+camera visibility is lost (for example, after lights-off), an
+identity established earlier may be carried over through track
+continuity, or supplied by speaker recognition, with a distinct
+identity source. An unavailable modality shall lower certainty,
+not supply a fabricated result.
+
+\textbf{R-10 (Raw-media boundary).}
+Raw visual and audio data shall remain inside the home; the Node
+keeps only derived face and voice features of enrolled residents.
+Central interfaces receive semantic observations, recognized reply
+or command text, and derived context only.
+
+\subsection{Distributed Events and Home Context}
+
+\textbf{R-11 (Semantic message format).}
+Each Node room-state message shall carry a schema version, event
+identifier, boot identifier, per-Node sequence number, source Node,
+timestamp, room, message type, room occupancy, and confidence;
+person, posture, activity, audio, and brightness results shall use
+documented fields. Node status and voice messages follow their own
+documented schemas. Invalid messages shall be rejected.
+
+\textbf{R-12 (Multi-Node aggregation).}
+The World Model shall ingest messages from multiple Nodes, track
+source availability and restarts, and prevent stale observations
+from overwriting newer states. A missing observation shall not be
+interpreted as an empty room.
+
+\textbf{R-13 (Home World Model).}
+The World Model shall maintain room occupancy, people with
+identity uncertainty, activity, positions, appliance states,
+preferences, routines, and room relationships, and shall send the
+Orchestrator a versioned, schema-validated snapshot. Uncertainty
+shall remain visible.
+
+\textbf{R-14 (Task-relevant context).}
+The system shall derive whether a room may be cleaned, whether an
+occupant is resting so that a quiet preference applies, and whether
+a sleep question is appropriate, and may confirm uncertain
+inferences with the occupant's spoken answer.
+
+\subsection{Role-Based Agents and Central Orchestration}
+
+\textbf{R-15 (Agent proposals).}
+Four agents shall read the same snapshot and produce structured
+proposals; they advise only. The cleaning agent proposes keeping a
+running plan or starting the remaining rooms; the noise agent
+proposes restrictions, low-noise modes, and a return to the dock;
+the temperature agent proposes target temperature and airflow from
+the preferences of the residents present; the lighting agent
+proposes a sleep-intent question and, after an affirmative answer,
+the curtain and light actions.
+
+\textbf{R-16 (Central LLM supervisor).}
+For each conflict between proposals, the Orchestrator shall offer
+the conflicting proposals as options to a pretrained LLM, which
+returns the chosen option identifier and a short reason in a
+declared schema. Non-conflicting proposals shall not require the
+LLM. Invalid, refused, or timed-out output shall invoke a
+deterministic fallback. Training an LLM is not required.
+
+\textbf{R-17 (Validation and precedence).}
+Before execution, every action, including LLM-selected and
+fallback actions, shall be validated against device capabilities,
+parameter ranges, device-state freshness, manual overrides, and
+explicit user restrictions; automatic actions shall also not
+duplicate a command that is still pending. Direct user commands
+shall take precedence over automatic plans while remaining subject
+to the same device and restriction checks; duplicated voice events
+are discarded.
+
+\textbf{R-18 (Replanning triggers).}
+Meaningful changes in occupancy, activity, devices, routines,
+preferences, or dialogue shall trigger re-evaluation; unchanged
+heartbeats shall not.
+
+\textbf{R-19 (Decision trace).}
+Each decision shall be stored with its plan identifier, trigger,
+snapshot revision, proposals, conflicts and choices, arbitration
+mode, issued commands, rejected or held actions with reason codes,
+and speech. Device results shall be correlated with issued commands
+by command identifier.
+
+\textbf{R-20 (Lightweight learned scoring).}
+Agents may use lightweight learned models trained on
+simulator-generated data, compared against rule baselines. If a
+model is missing or invalid, the agent shall fall back to its rule.
+
+\subsection{Interactive Demonstration}
+
+\textbf{R-21 (3D home visualization).}
+The prototype shall represent rooms, virtual occupants, and
+appliances in an interactive 3D home, including the vacuum's route,
+appliance states, and the sensing-to-decision data flow.
+
+\textbf{R-22 (Shared event-to-action pipeline).}
+Live Node input, simulated Nodes, and recorded Node streams shall
+use the same message interfaces; an appliance simulator shall
+execute commands and return states and results for virtual
+appliances through the same topics that real adapters would use.
+
+\textbf{R-23 (Replay).}
+Recorded Node streams shall be replayable without the physical
+sensors, and scenario replay shall use an explicit scenario clock so
+that recorded timestamps are not rejected against wall time.
+
+\subsection{Voice Interaction and Application Layer}
+
+\textbf{R-27 (Voice interaction).}
+The Orchestrator shall send the text to be spoken to the Node of a
+room. After a question, the Node shall listen within a configured
+window, transcribe detected speech locally, and return the text
+with a confidence value, or a no-response indication, correlated
+with the request. A wake phrase recognized in the local transcript
+shall start a direct command. Interpretation of answers and
+commands shall be performed centrally. Questions and
+acknowledgements shall address a known resident by name.
+
+\textbf{R-28 (Application layer).}
+The application shall let users manage homes, rooms, devices, and
+routines, enter per-resident preferences, and show device states in
+a ThinQ-style interface. Preferences shall reach the Orchestrator
+through the snapshot; operator controls shall use the
+Orchestrator's control interface. Face and voice enrollment started
+from the application shall send photos and recordings only to the
+Node in the home network.
+
+\subsection{Non-Functional Requirements}
+
+\textbf{R-24 (Modularity and fallback).}
+Sensors, inference components, the World Model, agents, LLM
+interface, validator, and visualization shall have documented
+interfaces and support testing with mocks. A missing sensor or
+unavailable LLM shall produce explicit degraded behavior.
+
+\textbf{R-25 (Performance and repeatability).}
+The target for a visible decision after a meaningful event is two
+seconds on the rule path; the LLM path is reported separately.
+Scenarios shall support reset, deterministic replay with the
+fallback, and diagnostic logs.
+
+\textbf{R-26 (Security and verification).}
+The prototype shall reject malformed messages and unsupported
+commands, accept voice input only when its Node, room, and request
+identifiers are consistent with the registered Nodes, and avoid
+exposing raw audiovisual data. The externally reachable broker shall
+require a user name and password, the application's protected API
+shall require a token, and the Orchestrator, database, and internal
+broker shall not be reachable from the Internet. These checks verify
+message consistency, not the
+identity of a speaker. Encrypted transport is required for any
+deployment beyond the course demonstration.
+
+\textbf{R-29 (Continuous deployment).}
+The central services shall run on a shared server that starts them
+automatically, restarts failed services, and deploys new revisions
+of the main branches with rollback on failure. Deployment shall be
+suspendable during demonstrations.
+
+\section{Development Environment}
+\label{sec:env}
+
+\subsection{Choice of Software Development Platform}
+
+\subsubsection{Platform and languages}
+
+Development uses existing Windows and macOS laptops; the central
+services run on an AWS EC2 instance with Ubuntu Linux. A macOS
+laptop supplies the physical Node's camera, microphone, speaker, and
+computation, with two radar modules attached over USB serial
+adapters. The Node stays in the home because raw media must not leave
+it (R-10); it connects to the server's MQTT broker over the Internet
+with a password. A cloud server was chosen over the earlier plan of
+several laptops in one Wi-Fi network because campus Wi-Fi isolates
+clients, laptops sleep, and each integration session required
+starting four programs by hand; the server keeps the central services
+running for every team member (Section~\ref{sec:deploy}). The
+external LLM requires Internet access; a deterministic fallback
+covers the scenario without it.
+
+Python is used for perception, fusion, the World Model, the appliance
+simulator, and orchestration because the model libraries and Pydantic
+are available there. The Node requires Python 3.11; the World Model
+and Orchestrator support Python 3.11 or later (the Orchestrator models
+were trained and tested with Python 3.13.1; the server uses the
+Ubuntu 24.04 system Python). The application uses an Expo (React
+Native) mobile client in TypeScript and a Java Spring Boot backend
+(OpenJDK 17 on the server). The 3D simulation is a browser
+application using Three.js.
+
+\subsubsection{Version control and documentation}
+
+The team uses GitHub for version control and Overleaf for LaTeX.
+Each module has its own repository under the organization on the
+first page; a shared team repository holds cross-module messages,
+the connection overview, and the server configuration. Source
+revisions are cited in Section~\ref{sec:impl}.
+
+\subsubsection{Development environment record}
+
+Table~\ref{tab:environment} records the development hardware, the
+server, and operating systems. Library versions are recorded per
+repository (dependency files and, for the Orchestrator, the model
+card).
+
+\begin{table*}[!t]
+\caption{Team Development and Server Environment}
+\label{tab:environment}
+\centering
+\small
+\begin{tabularx}{\textwidth}{
+@{}L{0.13\textwidth}L{0.25\textwidth}L{0.10\textwidth}L{0.20\textwidth}Y@{}
+}
+\toprule
+\textbf{Member / host} & \textbf{Processor / device}
+& \textbf{Memory} & \textbf{Operating system}
+& \textbf{Main runtime} \\
+\midrule
+Jungbin Song & Intel Core Ultra 7 258V & 32 GB
+& Windows 11 Home & Python 3.13.1 (supports 3.11+) \\
+
+Banseok Shin & Apple M5 Pro & 24 GB
+& macOS Tahoe 26.6.2 & Python 3.11 \\
+
+Hyochang Lee & Intel Core i7-1355U & 16 GB
+& Windows 11 Home, build 26200 & Python 3.11+, browser (Three.js) \\
+
+Yewon Joung & Apple M5 (Air model) & 16 GB
+& macOS Tahoe 26.6 & Node.js (Expo), Java (Spring Boot) \\
+
+AWS EC2 server & t3.medium, 2 vCPU, Seoul region & 4 GB + 2 GB swap
+& Ubuntu 24.04, 20 GB disk & Python 3 (system), OpenJDK 17,
+Mosquitto, PostgreSQL, systemd \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\subsubsection{Cost estimation}
+
+Table~\ref{tab:cost} gives incremental costs. Each hardware amount is
+the subtotal for the stated quantity. One of the two LD2450 modules
+is a spare; the LD2410C set includes its USB adapter. Already-owned
+computers incur no additional cost. The server cost is estimated from
+the on-demand list price of a t3.medium instance in the Seoul region
+(about \$0.052 per hour \cite{ec2price}) for about three weeks of
+continuous operation, plus its 20\,GB volume and public IPv4 address;
+it is an estimate, not the billed amount.
+
+\begin{table}[!tbp]
+\caption{Incremental Cost Estimate (USD)}
+\label{tab:cost}
+\centering
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}Ycc@{}}
+\toprule
+\textbf{Item} & \textbf{Quantity} & \textbf{Subtotal} \\
+\midrule
+HLK-LD2450 radar (one spare) & 2 & $\approx 16$ \\
+HLK-LD2410C with adapter & 1 & $\approx 6$ \\
+CP2102 USB--TTL module and wires & 1 set & $\approx 5$ \\
+Existing computers & owned & 0 \\
+AWS EC2 t3.medium, volume, IPv4 & $\approx$3 weeks & $\approx 30$ \\
+LLM API planning allowance & project & $\le 10$ \\
+Tools under free licenses/tiers & --- & 0 \\
+\midrule
+\textbf{Total} & & $\approx 67$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The API allowance is a planning assumption, not measured spending.
+
+\subsection{Software in Use}
+
+Table~\ref{tab:software} lists the existing software and algorithms
+and distinguishes their outputs from EYEAR-specific processing.
+
+\begin{itemize}
+\item \textbf{Song:} FastAPI and Uvicorn (HTTP service), Pydantic
+(contract and messages), paho-mqtt, the OpenAI Python SDK, NumPy,
+scikit-learn, joblib, and pytest.
+\item \textbf{Shin:} OpenCV, MediaPipe, InsightFace with ONNX Runtime,
+MobileCLIP2 (open\_clip), YAMNet (TFLite), faster-whisper, WebRTC VAD,
+CAM++ speaker embeddings through sherpa-onnx, the macOS \fld{say}
+voice, pyserial, PyYAML, and paho-mqtt; Mosquitto and systemd on the
+server.
+\item \textbf{Lee:} Pydantic and paho-mqtt for the World Model, the
+contract, and the appliance simulator; Three.js for the browser
+simulation.
+\item \textbf{Joung:} Expo and React Native with TypeScript for the
+mobile app, with Expo camera and audio modules for enrollment capture;
+Spring Boot (Web MVC, Data JPA) with PostgreSQL for the backend; the
+Korean public data portal API for apartment search.
+\end{itemize}
+
+\begin{table*}[!t]
+\caption{Existing Software and Its Intended Use}
+\label{tab:software}
+\centering
+\small
+\begin{tabularx}{\textwidth}{
+@{}L{0.17\textwidth}L{0.25\textwidth}Y@{}
+}
+\toprule
+\textbf{Component} & \textbf{Software / algorithm}
+& \textbf{Use and boundary} \\
+\midrule
+Identity (face)
+& InsightFace / ArcFace \cite{arcface}
+& Face embeddings; EYEAR matches enrolled residents and
+rejects uncertain matches. \\
+
+Identity (voice)
+& CAM++ \cite{campp} via sherpa-onnx \cite{sherpa}
+& Speaker embeddings of replies and commands matched against
+enrolled residents; used only when the face is not visible. \\
+
+Posture
+& MediaPipe / BlazePose \cite{mediapipe,blazepose}
+& Body landmarks; project rules derive posture labels. \\
+
+Rest evidence
+& MobileCLIP2 / CLIP \cite{mobileclip2,mobileclip,clip}
+& Image--text matching without task-specific training,
+combined with lying posture over a hold time. \\
+
+Acoustic context
+& YAMNet \cite{yamnet}
+& Audio-event scores mapped to project context labels. \\
+
+Speech recognition
+& Whisper (faster-whisper, small) \cite{whisper}; WebRTC VAD
+& Local transcription of speech segments only; the wake phrase is
+matched in the transcript. \\
+
+Speech output
+& macOS text-to-speech (\fld{say})
+& Plays centrally supplied sentences. \\
+
+Radar integration
+& LD2450 and LD2410C \cite{esphome_ld2450,hlk_ld2410c}
+& Target tracking and static presence over UART;
+no personal identification. \\
+
+Messaging
+& MQTT and Mosquitto \cite{mqtt,mosquitto}
+& Node, voice, device-command, device-state, and result transport
+through one broker on the server. \\
+
+Validation
+& Pydantic \cite{pydantic}
+& Typed messages and JSON Schema; validators also check
+references and consistency. \\
+
+Central supervision
+& OpenAI Structured Outputs \cite{openai_struct}
+& Schema-constrained option selection; format compliance
+does not establish decision correctness. \\
+
+Learned scoring
+& scikit-learn \cite{sklearn}
+& Poly-2 Ridge Regression, MLP Classifier, ElasticNet Regression, and
+HistGB Classifier, chosen by cross-validation, trained on simulator data and
+compared with rule baselines. \\
+
+Hosting and operation
+& AWS EC2 \cite{ec2}; systemd
+& One server for the broker and central services; service
+supervision and timed automatic deployment. \\
+
+3D rendering
+& Three.js
+& Browser rendering of the home, occupants, and appliances. \\
+
+Product context
+& LG ThinQ ON \cite{lg2024}
+& Conceptual home-hub context; no proprietary integration. \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\subsection{Task Distribution}
+
+\begin{table*}[!t]
+\caption{Module Responsibilities}
+\label{tab:tasks}
+\centering
+\small
+\begin{tabularx}{\textwidth}{
+@{}L{0.19\textwidth}L{0.12\textwidth}Y@{}
+}
+\toprule
+\textbf{Module} & \textbf{Owner} & \textbf{Responsibility} \\
+\midrule
+Node (\fld{eyear-node})
+& Shin
+& Sensor interfaces, local perception and fusion, speaker
+recognition, room state messages, speech input/output, face and
+voice enrollment server, recording replay, simulated Nodes. \\
+
+World Model / simulation (\fld{eyear-worldmodel})
+& Lee
+& Multi-Node ingestion, whole-home state, MQTT input and HTTP output
+to the Orchestrator, appliance simulator, 3D visualization. \\
+
+Agents / Orchestrator (\fld{eyear-orchestrator})
+& Song
+& Four agents, conflict arbitration, LLM interface and fallback,
+validation, dialogue state, command dispatch, decision trace,
+learned scoring models. \\
+
+Application (\fld{eyear-app})
+& Joung
+& Mobile app and backend, device and routine management, floor
+plan, family preferences, enrollment client. \\
+
+Server (\fld{eyear-team/deploy})
+& Shin
+& EC2 instance, broker configuration, service units, automatic
+deployment. \\
+
+Integration / verification
+& All
+& Interface agreements, mocks, scenario tests, documentation,
+demonstration. \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+Song serves as Development Manager and represents the customer
+perspective in requirement review. Joung represents the user
+perspective.
+
+\section{Specifications}
+\label{sec:spec}
+
+This section specifies behavior through inputs, processing rules,
+outputs, and failure handling. Section~\ref{sec:arch} describes the
+modules that implement it and their current status.
+
+\subsection{Data Flow and Interface Responsibilities}
+\label{sec:flow}
+
+Figure~\ref{fig:flow} separates observation, control, feedback,
+application, and voice interactions.
+
+\begin{figure*}[!t]
+\centering
+\begin{tikzpicture}[
+box/.style={
+draw,
+rounded corners,
+align=center,
+text width=25mm,
+minimum height=15mm,
+font=\footnotesize
+},
+arr/.style={-{Stealth},thick},
+edgeLabel/.style={
+font=\scriptsize,
+fill=white,
+inner sep=1.5pt
+},
+node distance=7mm
+]
+\node[box] (node)
+{Node\\local perception\\and speech I/O};
+
+\node[box,right=of node] (world)
+{World Model\\whole-home state\\and uncertainty};
+
+\node[box,right=of world,text width=30mm] (central)
+{Orchestrator\\four agents,\\arbitration, validation};
+
+\node[box,right=of central] (devices)
+{Appliance\\simulator\\(virtual devices)};
+
+\node[box,below=18mm of central,text width=40mm] (app)
+{Application\\Expo mobile app + Spring Boot};
+
+\draw[arr] (node.east) -- node[above,edgeLabel] {room state} (world.west);
+\draw[arr] (world.east) -- node[above,edgeLabel] {snapshot} (central.west);
+\draw[arr] (central.east) -- node[above,edgeLabel] {command} (devices.west);
+
+\draw[arr] ([xshift=-5mm]central.north) -- ++(0,10mm)
+-| node[pos=0.25,above,edgeLabel] {speech request}
+([xshift=5mm]node.north);
+
+\draw[arr] ([xshift=-5mm]node.north) -- ++(0,18mm)
+-| node[pos=0.30,above,edgeLabel] {reply / direct command}
+([xshift=5mm]central.north);
+
+\draw[arr,dashed] (app.west)
+-| node[pos=0.25,above,edgeLabel] {preferences}
+([xshift=5mm]world.south);
+
+\draw[arr,dashed] (app.north)
+-- node[left,edgeLabel] {controls}
+(central.south);
+
+\coordinate (feedbackBottom) at ([yshift=-12mm]app.south);
+
+\draw[arr] (devices.south) |- (feedbackBottom)
+-| node[pos=0.25,below,edgeLabel] {device state and results}
+(world.south);
+\end{tikzpicture}
+\caption{Logical system interactions. The World Model sends
+snapshots and, as separate messages, forwards correlated device
+results to the Orchestrator. The four agents run inside the
+Orchestrator and read the snapshot it accepted. The control flow from
+the application is not yet implemented, and the preference flow is
+implemented only on the application side (Table~\ref{tab:integration});
+both are dashed. Crossings without junctions are not connections.}
+\label{fig:flow}
+\end{figure*}
+
+Nodes publish room state messages; the World Model sends whole-home
+snapshots; the agents propose and the Orchestrator issues commands.
+The appliance simulator reports appliance states and execution
+results to the World Model, which updates device state and forwards
+each result to the Orchestrator. MQTT carries Node messages, speech,
+device commands, states, and results; HTTP carries snapshots,
+forwarded results, and controls. Preference updates are to go from
+the application to the World Model and appear in the next snapshot;
+until that connection exists, the World Model reads the residents'
+profiles and the cleaning routine from a configuration file. The
+Orchestrator keeps the dialogue state itself; it is not part of the
+snapshot.
+
+Table~\ref{tab:interfaces} lists the information required at each
+boundary. Node messages are version 0.2 (with a boot identifier and a
+retained online/offline status message), and the snapshot is
+WorldSnapshot 2.0. Versioned JSON Schema files and examples in each
+repository define exact fields. Table~\ref{tab:rates} gives when each
+message is sent.
+
+\begin{table*}[!t]
+\caption{Required Interface Information}
+\label{tab:interfaces}
+\centering
+\small
+\begin{tabularx}{\textwidth}{
+@{}L{0.17\textwidth}L{0.24\textwidth}Y@{}
+}
+\toprule
+\textbf{Message} & \textbf{Direction / transport}
+& \textbf{Required information} \\
+\midrule
+Room state, Node status
+& Node to World Model; MQTT \brk{eyear/v0/{room}/state}, \brk{.../status}
+& Version, event, boot and Node IDs, sequence, time, room
+occupancy and confidence; people with identity source (face, voice,
+track-carried) and confidence, position, posture, activity; audio
+context and brightness. Status: online flag (retained, last-will on
+loss). \\
+
+World snapshot
+& World Model to Orchestrator; HTTP POST \brk{/v2/world/snapshots} (after \brk{/v2/world/sessions})
+& Session ID, revision, time and clock mode (live or replay);
+Nodes; rooms with occupancy and evidence freshness; people;
+devices with state and capabilities; profiles, routines, user
+restrictions, room influence. \\
+
+Agent proposal
+& Agent to Orchestrator (in process)
+& Agent, snapshot revision; actions, restrictions, plan-keeping
+intents, questions, scores, reasons. \\
+
+Device command
+& Orchestrator to appliance; MQTT \brk{eyear/v0/device/{id}/command}
+& Command and plan IDs, session ID, based-on revision, issue
+time, device, action, parameters, reason codes.
+Preconditions are checked before dispatch and are not sent. \\
+
+Device state
+& Appliance to World Model; MQTT \brk{eyear/v0/device/{id}/state}
+& Device, kind, room, status and mode, kind-specific state (vacuum
+remaining rooms, AC target and airflow, light power, curtain
+position), capabilities, time. \\
+
+Execution result
+& Appliance to World Model (MQTT \brk{.../result}), then World Model to Orchestrator (HTTP POST \brk{/v2/world/device-results})
+& Command ID, device, status (accepted, rejected, completed, failed),
+time, observed state, and reason from the appliance; the World Model
+forwards them with an event ID, the session ID, and, when available,
+its revision. \\
+
+Speech request / reply / command
+& Orchestrator and Node; MQTT \brk{.../speak}, \brk{.../voice/reply}, \brk{.../voice/command}
+& Request ID, text, reply expectation and listening window;
+reply correlated by request ID with text and confidence or
+no-response; direct command text with confidence. Node and room
+must match the topic. \\
+
+Face and voice enrollment
+& Application to Node; HTTP on port 8770 in the home network
+& Pairing code, resident identity, 3--10 photos or voice clips; the
+Node stores derived features only and returns accepted and rejected
+samples. \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\begin{table}[!tbp]
+\caption{When Messages Are Sent (Code Defaults)}
+\label{tab:rates}
+\centering
+\footnotesize
+\begin{tabular}{@{}L{0.30\columnwidth}L{0.60\columnwidth}@{}}
+\toprule
+\textbf{Message} & \textbf{Timing} \\
+\midrule
+Node room state & On change; otherwise a heartbeat every second. Radar position is a median over 3\,s. \\
+Node status & Retained; sent at start and by last-will on loss. \\
+Snapshot & On a meaningful change; value-only changes at most once per second; otherwise every 30\,s. \\
+Device state & Every 3\,s and after each command. \\
+Device result & On acceptance and on completion; a vacuum room takes 20\,s in the simulator. \\
+Speech, reply, command & On demand (question, answer, wake phrase). \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Messages are validated before use. Uncertain observations use an
+unknown state; unmeasured values are null rather than zero.
+Referenced IDs must exist, a person cannot be in a room reported
+empty, and positions use the documented room frame (origin at the
+room's lower-left corner on the floor plan, x to the right, y up).
+Room occupancy is separate from person tracking: an occupied room
+can have no reliable person position. In live mode the Orchestrator
+accepts a snapshot only if its time is between 5\,s ahead of and
+120\,s behind its own clock, so all hosts synchronize their clocks.
+
+\subsection{Node Perception and Local Fusion}
+\label{sec:node}
+
+The camera supplies face and pose evidence, the tracking radar
+supplies target locations and movement, the presence radar
+supplies room-level presence, and the microphone supplies acoustic
+context and, for spoken replies and commands, speaker evidence.
+Independent components produce timestamped observations, and fusion
+associates compatible tracks in the room frame. Sensor absence or
+poor visibility reduces certainty rather than creating a false
+observation.
+
+Rest inference requires lying posture and image--text agreement
+for a hold time (five seconds in the current configuration).
+Occupancy starts only when the camera or the tracking radar sees a
+person inside the room, because the presence radar also detects
+people behind a wall. In the dark, a person who was lying is
+considered gone only after movement toward the door; until then the
+room remains occupied with confidence 0.6 even if both radars lose
+the person. When the room is bright and the camera sees nobody for
+10 seconds, the lying state is cleared. Algorithm~\ref{alg:node} summarizes the local update.
+
+\begin{algorithm}[!tbp]
+\caption{Local observation update}
+\label{alg:node}
+\footnotesize
+\begin{algorithmic}[1]
+\Require timestamped modality observations and local track history
+\State Validate available inputs and associate compatible tracks
+
+\If{lying posture and rest evidence agree continuously}
+  \State Update hold timer
+  \If{the hold threshold has been reached}
+    \State activity $\gets$ RESTING
+  \Else
+    \State activity $\gets$ UNKNOWN; retain candidate evidence
+  \EndIf
+\Else
+  \State Clear candidate timer; report OTHER only with positive
+  evidence, otherwise UNKNOWN
+\EndIf
+
+\If{a face confidently matches an enrolled resident}
+  \State Bind identity to the track; source $\gets$ FACE
+\ElsIf{an enrolled voice was recognized in the last 30\,s}
+  \State Bind identity; source $\gets$ VOICE
+\ElsIf{an earlier binding has unambiguous continuity}
+  \State Carry identity; source $\gets$ TRACK\_CARRIED
+\Else
+  \State Report unknown identity
+\EndIf
+
+\If{camera or tracking radar sees a person inside the room}
+  \State occupancy $\gets$ OCCUPIED
+\ElsIf{a lying person has no exit evidence (dark, or camera empty $<$ 10\,s)}
+  \State occupancy $\gets$ OCCUPIED (confidence 0.6)
+\ElsIf{absence persists for its confirmation period}
+  \State occupancy $\gets$ EMPTY
+\Else
+  \State occupancy $\gets$ UNKNOWN
+\EndIf
+
+\State Publish changed observations or a one-second heartbeat
+\end{algorithmic}
+\end{algorithm}
+
+Identity established in the light may be retained after lights-off
+through track continuity; this is historical association, not radar
+identification. Speaker recognition covers a resident who speaks in
+the dark, including one who entered a room that was already dark;
+because the prototype assumes one occupant per room, the speaker is
+taken to be that occupant, and replies shorter than one second are
+not used for speaker recognition. Confirmed exit, ambiguity, or
+additional occupants invalidate a carried identity. Face evidence is
+checked again after lights-on.
+
+\subsection{World Model and Replanning Triggers}
+\label{sec:world}
+
+For each Node, the World Model tracks the boot identifier, sequence,
+observation time, and availability. It drops messages whose event
+identifier was already seen; a new boot identifier marks a Node
+restart, a smaller sequence within the same boot marks a late
+message, and messages from an earlier boot are discarded (for
+version-0.1 messages without a boot identifier, a sequence that
+returns to zero or goes backwards with a newer timestamp is treated
+as a restart). A retained offline status makes the room unknown at
+once; missing heartbeats mark the source stale after its time-to-live.
+Neither establishes an empty room. Ordering across different Nodes
+is not enforced. The publishing rule (\fld{poll()}) sends a snapshot
+immediately on a meaningful change, at most once per second for value
+changes, and every 30 seconds otherwise.
+
+Each person entry is published in one of three location states
+(Table~\ref{tab:wm_presence}). A person keeps the same person ID for
+as long as the Node reports the same track: a track that starts
+unidentified receives an anonymous ID made of the Node, its session
+epoch, and the local track number, and when the face is later
+recognized only the identity and profile fields are filled in. A
+track that is identified from its start receives the resident's
+home-wide person ID configured in \fld{HomeConfig}. The same resident
+may therefore appear under different person IDs on different tracks,
+and consumers identify residents by identity and profile rather than
+by person ID. If tracking is lost while the room has stayed
+\textsc{Occupied} since the loss and its Node is fresh, the person is
+held in that room with an unknown posture, a null position, and stale
+evidence. Otherwise the room becomes null; an identified resident is
+removed after the memory period in Table~\ref{tab:wm_timing}, and an
+anonymous track is removed once it is no longer reported. An empty
+person list therefore never implies an empty room. An activity label
+is marked confirmed once it has been the track's label for the
+configured hold. An optional rule, disabled by default, links a
+resident who left a room to a single unidentified track that appears
+in an adjacent room within a configured time.
+
+\begin{table}[!tbp]
+\caption{World Model Person Location States}
+\label{tab:wm_presence}
+\centering
+\footnotesize
+\begin{tabular}{@{}L{0.16\columnwidth}L{0.36\columnwidth}L{0.38\columnwidth}@{}}
+\toprule
+\textbf{State} & \textbf{Condition} & \textbf{Published fields} \\
+\midrule
+Tracked & A fresh Node message reports the person's track. &
+Room, posture, activity; room-local position when observed, otherwise null; current evidence. \\
+Held & Track lost; room continuously \textsc{Occupied} since the loss; Node fresh. &
+Room retained; posture \textsc{Unknown}; position null; activity unconfirmed; stale evidence. \\
+Location unknown & Any other case (identified residents only). &
+Room null; removed after the memory period. Anonymous tracks are not retained. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The Orchestrator validates each snapshot (Algorithm~\ref{alg:ingest}).
+It compares only decision-relevant values (occupancy, people and
+activity, device states, routines, preferences, restrictions,
+temperature in 0.5\,$^\circ$C steps, evidence freshness, and the
+deadline band); an unchanged heartbeat does not trigger a decision.
+
+\begin{algorithm}[!tbp]
+\caption{Snapshot acceptance and trigger evaluation}
+\label{alg:ingest}
+\footnotesize
+\begin{algorithmic}[1]
+\Require snapshot $S$, stored snapshot $W$, registered session
+\If{schema or references invalid}
+  \State Reject (HTTP 422); \Return
+\EndIf
+\If{session not registered or clock mode differs}
+  \State Reject (HTTP 409); \Return
+\EndIf
+\If{revision equals the last accepted one}
+  \If{content identical}
+    \State Acknowledge (202) without a new decision; \Return
+  \Else
+    \State Reject (HTTP 409); \Return
+  \EndIf
+\EndIf
+\If{revision is older than the last accepted one}
+  \State Reject (HTTP 409); \Return
+\EndIf
+\If{live mode and the age of $S$ is outside the allowed window}
+  \State Reject (HTTP 422); \Return
+\EndIf
+\State Acknowledge (202); continue asynchronously
+\State $W \gets S$; update history, dialogue episodes, pending commands
+\State $k \gets$ decision-relevant key of $S$, dialogue states, due retries
+\If{$k$ differs from the last key}
+  \State Run the orchestration cycle (Algorithm~\ref{alg:central})
+\EndIf
+\end{algorithmic}
+\end{algorithm}
+
+Voice replies, direct commands, and operator controls are additional
+triggers, so a reply is handled without waiting for a sensor change.
+When the Orchestrator restarts, it answers the World Model's next
+snapshot with 409 for an unregistered session; the World Model then
+registers a new session and sends the snapshot again.
+
+\subsection{Agent Proposals and Appliance Policies}
+\label{sec:agents}
+
+The four agents read the same snapshot and produce proposals;
+none dispatches commands. Table~\ref{tab:policies} specifies the
+policies for the primary scenario.
+
+\begin{table*}[!t]
+\caption{Primary Appliance Policies and Agent Outputs}
+\label{tab:policies}
+\centering
+\small
+\begin{tabularx}{\textwidth}{
+@{}L{0.11\textwidth}L{0.24\textwidth}Y@{}
+}
+\toprule
+\textbf{Agent} & \textbf{Inputs / output}
+& \textbf{Processing policy} \\
+\midrule
+Cleaning
+& Routines, vacuum state (status, remaining rooms in order),
+cleaning history; output keep-plan intent or start of remaining rooms
+& If the vacuum is already cleaning, propose keeping the plan (no
+command). If it is docked, propose starting the remaining rooms of
+the due routine in routine order. Remaining rooms are the rooms kept
+when the vacuum was recalled, otherwise the routine's rooms, minus
+completed rooms. Occupancy is left to the noise agent. \\
+
+Noise
+& Occupancy and evidence freshness, activity, quiet preferences,
+room influence, device modes; output return-to-dock, restrictions,
+washer mode
+& A room is clear only if EMPTY with current evidence. If the
+running vacuum's next room is not clear, propose returning to the
+dock. For a docked vacuum, restrict starting in any routine room
+that is not clear. Switch a running washer to low-noise when the
+learned disturbance probability for an occupied room reaches 0.5;
+never stop the cycle. Restore the normal mode only after every
+protected room is EMPTY. \\
+
+Temperature
+& Present residents and their preferred ranges, room temperature,
+AC capabilities; output power, target, airflow
+& Choose the supported setting that minimizes the squared predicted
+thermal sensations of the present residents (ties toward the mean
+preference), direct airflow to the resident preferring the cooler
+setting, and turn the AC off when the room becomes EMPTY. \\
+
+Lighting
+& Confirmed rest, light level, speaker availability, dialogue
+episode; output question or conditional actions
+& Propose one sleep-intent question per rest episode if the room
+has a speaker and the sleep probability reaches 0.3. After a yes
+answer, propose closing the curtain and switching the light off;
+no, ambiguous, or missing answers propose nothing. \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\begin{table*}[!t]
+\caption{Scripted Evening Scenario: Residents A and B
+Prefer 24 and 26$^\circ$C}
+\label{tab:scenario}
+\centering
+\small
+\begin{tabularx}{\textwidth}{
+@{}L{0.04\textwidth}L{0.36\textwidth}Y@{}
+}
+\toprule
+\textbf{Step} & \textbf{Observation / event}
+& \textbf{Expected behavior} \\
+\midrule
+t0
+& Washer running; B watches TV in the living room; vacuum cleaning
+Room~2, Room~1 next.
+& Living-room AC on, 26$^\circ$C, airflow toward B. No vacuum
+command (plan kept). \\
+
+t1
+& Room~2 done, vacuum heading to Room~1; A enters bright Room~1 and
+is identified.
+& Route conflict: keep plan vs.\ return to dock; return chosen
+(fallback or LLM) and Room~1 kept as remaining work. Washer
+low-noise; Room~1 AC on toward A (24$^\circ$C). \\
+
+t2
+& Lying and rest evidence persist.
+& One sleep-intent question addressed to A by name. Vacuum start
+held without asking the LLM again. \\
+
+t3
+& A answers yes.
+& Close curtain, light off. \\
+
+t4
+& Room dark; identity carried by track; presence continues.
+& Keep occupancy and protection; no repeated question. \\
+
+t5
+& Wake phrase and ``turn on the light''; A sits up.
+& Light on only, with an acknowledgement by name; curtain unchanged;
+episode ends. \\
+
+t6
+& A walks to the door; tracking lost while presence remains
+(held); then Room~1 confirmed empty.
+& Hold while occupied; on current EMPTY start Room~1 only, washer
+back to normal, Room~1 AC off. \\
+
+t7
+& A sits next to B in the living room; Room~1 cleaning completes.
+& Living-room AC 25$^\circ$C toward A; no question for sitting;
+routine finished, Room~2 not repeated. \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+Per-resident quiet preferences enter the disturbance score; they do
+not relax the occupied-room vacuum rule. Missing identity or
+preferences disable personalization while preserving other actions.
+The prototype does not measure floor contamination; the cleaning
+score estimates cleaning need from history and is shown to the LLM
+as evidence, while the room order comes from the routine.
+
+\subsection{Voice Dialogue and Direct Commands}
+\label{sec:voice}
+
+A confirmed rest transition creates a rest episode for that person.
+The question addresses the resident by a configured display name
+(for example, ``Hyochang, are you going to sleep?'' in Korean). The
+question states are NOT\_ASKED, AWAITING\_REPLY, ANSWERED, and
+EXPIRED. The Node does not report playback completion; the
+Orchestrator therefore sets the reply deadline from the publish
+time as estimated speaking time + listening window + 2\,s + an
+8\,s allowance for a Node that queues the question behind another
+conversation. Replies are accepted only from the Node and room the
+question was sent to. An episode ends when the person rises, is
+currently observed in another room, or disappears while the room is
+no longer occupied; its pending question becomes void.
+Algorithm~\ref{alg:voice} gives the handling.
+
+\begin{algorithm}[!tbp]
+\caption{One-question-per-rest dialogue}
+\label{alg:voice}
+\footnotesize
+\begin{algorithmic}[1]
+\Require episode $E$ with state $Q$, event, current time $t$
+\If{$E$ has ended (rose, moved, or left)}
+  \State Drop $E$; later replies to its request are ignored; \Return
+\EndIf
+\If{$Q=$ NOT\_ASKED and the lighting agent proposes a question}
+  \State Publish text with a new request ID
+  \If{publish accepted}
+    \State Set deadline; $Q\gets$ AWAITING\_REPLY
+  \Else
+    \State Retry at a later snapshot; after 3 refusals $Q\gets$ EXPIRED
+  \EndIf
+  \State \Return
+\EndIf
+\If{$Q\ne$ AWAITING\_REPLY or request ID, Node, or room differ}
+  \State Ignore the event; \Return
+\EndIf
+\If{deadline passed without a reply}
+  \State $Q\gets$ EXPIRED
+\ElsIf{explicit no-response arrives in time}
+  \State answer $\gets$ ambiguous; $Q\gets$ ANSWERED
+\ElsIf{reply arrives in time}
+  \State Interpret text and confidence; $Q\gets$ ANSWERED
+  \If{answer is a clear yes}
+    \State Lighting agent proposes curtain-close and light-off
+  \EndIf
+\EndIf
+\end{algorithmic}
+\end{algorithm}
+
+A reply counts as yes or no only when it is short and clear and its
+confidence is at least 0.2; questions, mixed words, and fillers are
+ambiguous. Punctuation added by the recognizer is ignored.
+
+A direct command follows the wake phrase in the same or the next
+utterance; the Node matches the phrase in the local transcript and
+sends only the command text. The Orchestrator executes a command only
+if the whole sentence is one supported command for a device in the
+speaking Node's room (light or AC on/off, curtain open/close) and the
+confidence is at least 0.4. Negations, questions, requests for
+instructions, and sentences with several actions are not partly
+executed; the Node asks the resident to repeat. A command is refused
+if the last snapshot is older than 120 seconds. Turning the light on
+does not reopen the curtain. After a published direct command,
+automatic changes to that device are suppressed for 30 minutes. The
+acknowledgement includes the resident's name only when exactly one
+known resident is in the room, because voice commands do not carry a
+speaker field.
+
+\subsection{Central Arbitration, Execution, and Trace}
+\label{sec:central}
+
+Algorithm~\ref{alg:central} describes one orchestration cycle. A
+conflict is (a) a vacuum route conflict between the cleaning agent's
+keep-plan intent and the noise agent's return-to-dock proposal, or
+(b) different values proposed for the same device and action. The
+options are exactly the competing proposals (and ``no change'' for a
+value conflict). The LLM receives a compact summary of rooms, people,
+preferences, routines, and agent scores and returns one option ID
+per conflict with a reason; the fallback chooses return-to-dock for a
+route conflict and no change for a value conflict. A choice is reused
+while the same conflict and the related people, preferences,
+routines, and deadline band are unchanged, for at most 15 minutes of
+snapshot time. A docked vacuum whose remaining rooms include a room that is not
+clear is held without consulting the LLM.
+
+\begin{algorithm}[!tbp]
+\caption{Validated orchestration cycle}
+\label{alg:central}
+\footnotesize
+\begin{algorithmic}[1]
+\Require snapshot $S$, history $H$ (pending commands, holds, failures, choices)
+\State $P \gets$ proposals of the four agents on $S$
+\State Drop actions already satisfied, under a manual hold, or awaiting retry
+\State $(A, C, W) \gets$ accepted actions, conflicts, held starts
+\State $C' \gets$ conflicts in $C$ without a reusable choice
+\If{$C' \neq \emptyset$}
+  \State Ask the LLM once for all of $C'$ (outside the lock, bounded time)
+  \State Invalid or missing selection $\Rightarrow$ fallback for $C'$
+\EndIf
+\If{state changed while waiting}
+  \State Recompute $P, A, C$ on the newest state (choices reused)
+\EndIf
+\State $A \gets A \cup$ actions of the chosen options
+\For{each action $a \in A$}
+  \If{validation fails or a matching command is pending}
+    \State Record rejection with reason
+  \ElsIf{automatic control is paused}
+    \State Record PAUSED
+  \Else
+    \State Dispatch with plan and command IDs; mark pending
+  \EndIf
+\EndFor
+\State Publish proposed questions; record the decision ($W$ as held)
+\Statex \textbf{Result handler:}
+\State Match command ID, device, and session; update pending status
+\State On completion of a start, mark its rooms done for the routine
+\State On transient failure, allow a retry after an interval
+\end{algorithmic}
+\end{algorithm}
+
+A ``keep plan'' choice has no device command; other accepted actions
+of the same cycle are still dispatched. When the vacuum is recalled,
+the rooms remaining in its list are kept as the routine's remaining
+work until a matching completion result arrives; rooms the vacuum
+finished on its own (dropped from its list while cleaning) are
+recorded as done. A command must match the device's supported
+action, mode, range, and step; automatic commands cannot bypass an
+active manual override or user restriction. The Orchestrator commands
+only devices present in the snapshot, so appliance states must be
+reported for any command to be issued. Commands are dispatched
+independently; dependencies between commands are not modeled. A
+command without an accepted or final result within 30 seconds is
+treated as follows: value-setting commands may be re-sent after the
+next state check, while other commands (such as starting cleaning)
+become ``unknown'' and are not re-sent automatically. Commands
+refused by the transport and known transient device failures are
+retried later, a limited number of times, when a subsequent
+snapshot is evaluated. Device results update the pending state but
+do not add a decision record.
+
+\subsection{Simulation, Replay, and Application}
+\label{sec:sim}
+
+The appliance simulator holds the six scenario appliances (vacuum,
+washer, two air conditioners, Room~1 light and curtain), applies each
+command, returns an accepted or completed result, and reports all
+states every three seconds. The vacuum cleans each requested room for
+20 seconds, returns to its dock, and then reports completion. The 3D
+simulation shows rooms, furniture, Node positions, residents, and
+virtual appliances (vacuum route and dock, washer mode, AC target and
+airflow, lights, curtains) together with the messages, World Model
+state, and decisions along the scripted scenario. A presentation page
+replays the scenario next to recordings of the Node screen (Module~2,
+Fig.~\ref{fig:sim}).
+
+Recorded Node streams contain only the semantic messages the Node
+published. A replay tool resends them with a new boot identifier,
+sequence numbers from zero, and current timestamps, so that the World
+Model and Orchestrator process them as a live Node without the
+physical sensors. The Orchestrator also supports an explicit scenario
+clock: in replay mode, snapshots with past timestamps are accepted and
+policies use the snapshot time, while the server measures reply
+deadlines and acceptance timeouts in elapsed wall-clock time. Reset
+clears the Orchestrator's snapshot, history, pending commands, holds,
+and dialogue state; registering a new World Model session has the
+same effect. Decision records are kept for inspection, and other
+modules are reset separately.
+
+The application manages homes, rooms, devices, and routines through
+its backend, and lets a user search an apartment complex and arrange
+furniture and EYEAR sensors on a floor plan. It also manages family
+members with a preferred temperature. For face and voice enrollment,
+the application sends photos and recordings directly to the Node's
+enrollment endpoint in the home network, while the backend stores only
+the identity, display name, preferred temperature, enrollment flags,
+and the room where each member was last seen. For the World Model, the
+backend offers the residents' profiles and accepts snapshots to show
+who is in which room; the World Model does not use these endpoints
+yet. Sending operator controls (pause, resume, reset) to the
+Orchestrator's control endpoint, which is implemented, remains to be
+connected. The Orchestrator accepts voice
+input only from Nodes registered in the snapshot for the message's
+room.
+
+\subsection{Non-Functional Behavior and Verification}
+\label{sec:verification}
+
+Each sensor, model, transport, and appliance boundary supports a
+mock or replay with the same logical interface. A missing source
+preserves unknown state; LLM failure is recorded as fallback
+arbitration. Raw media and API credentials are excluded from central
+messages, traces, and repositories; recognized command text and the
+context summary sent to the LLM (rooms, person identifiers,
+activities, preferences, scores) are derived data and are documented
+as such. On the server, the broker's external listener requires a
+user name and password, while the services use a second listener
+bound to the local loopback interface; the application backend
+requires a token for its protected API (login, sign-up, and token
+issuance are open), and its endpoints for the World Model require a
+separate key; the Orchestrator, database, and internal broker
+ports are not reachable from the Internet. Messages are not encrypted
+in transit.
+
+Decision records use the snapshot time, so latency must be measured
+with separate wall-clock instrumentation; the two-second target is
+not yet measured. Acceptance tests cover the scenario, the vacuum
+route and hold, washer protection, dialogue branches, direct
+commands, overrides, stale and invalid input, publish failures, and
+LLM fallback (Section~\ref{sec:impl-test}).
+
+\subsection{Primary Validation Scenario}
+\label{sec:scenario}
+
+Table~\ref{tab:scenario} summarizes the evening scenario used for the
+demonstration. At t0 the vacuum is already cleaning Room~2 as part
+of the evening routine, with Room~1 next; after Room~2 is finished
+its remaining list is Room~1 only, and t1 happens before it enters
+Room~1. Resident A is played by a team member (identity
+\fld{MEMBER_D}) enrolled on the physical Node; B (\fld{MEMBER_B}) appears
+in the simulated living room.
+
+Only Room~1 uses the physical Node; other rooms are simulated.
+Negative, ambiguous, and no-response branches leave lighting
+unchanged.
+
+\section{Architecture Design and Implementation}
+\label{sec:arch}
+
+\subsection{Overall Architecture}
+
+Figure~\ref{fig:arch} shows the final architecture in three parts.
+(01) Edge: the physical EYEAR Node in Room~1 is a laptop with a
+camera, two radars, a microphone, and a speaker; local perception
+runs pretrained models, and Room Fusion turns their outputs into a
+rule-based semantic room state. Simulated Nodes stand in for the other
+rooms. (02) Cloud backend: one AWS EC2 instance runs the Mosquitto
+MQTT broker, the World Model, and the Orchestrator service
+(Python/FastAPI) with the four task-specific models. The World Model
+merges all rooms, appliance states, and the demo household settings
+into a WorldSnapshot 2.0 and sends it to the Orchestrator over HTTP;
+for unresolved conflicts, the Orchestrator sends the OpenAI API the
+candidate options and a compact household context and receives one
+option ID per conflict. (03) Actuation: the home
+appliances, simulated on the same instance, receive device commands
+through the broker and report their states and results the same way.
+
+Figure~\ref{fig:dataflow} details the data flow in four stages: the
+EYEAR Nodes with local on-device processing (01), data transport
+through the MQTT broker (02), decision and orchestration on the EC2
+instance (03), and the devices (04); the architecture groups stages
+02 and 03 under the cloud backend. Within a Node, each sensor feeds
+its own processing components (camera: face identity, pose, resting
+check, and brightness; radars: presence and position tracking;
+microphone: sound context, speaker identity, and speech recognition),
+each producing a tag, and Room Fusion combines the tags into the room
+state; only room state and recognized text leave the Node. The World
+Model aggregates the room-tagged results into a whole-home context;
+each agent scores it with its task-specific model
+(Table~\ref{tab:models}), and the AI Orchestrator merges the
+proposals, arbitrates conflicts with the LLM or the deterministic
+fallback, validates commands, and sends them through the broker to the
+appliances.
+
+\begin{figure*}[!t]
+\centering
+\IfFileExists{figs/system_architecture.pdf}{%
+  \includegraphics[width=\textwidth]{figs/system_architecture.pdf}}{%
+  \shot{figs/system_architecture.pdf}{\textwidth}{final system architecture}}
+\caption{Final system architecture of EYEAR. Boxes are modules or
+components; arrows are the direction of data, and double-headed arrows
+carry data both ways. Only the Room~1 Node is physical hardware; the
+other Nodes and the home appliances are simulated, the appliances on
+the EC2 instance. Main classes and the connections of the application
+are shown in Fig.~\ref{fig:deploy}.}
+\label{fig:arch}
+\end{figure*}
+
+\begin{figure*}[!t]
+\centering
+\IfFileExists{figs/detailed_data_flow.pdf}{%
+  \includegraphics[width=\textwidth]{figs/detailed_data_flow.pdf}}{%
+  \shot{figs/detailed_data_flow.pdf}{\textwidth}{detailed data flow}}
+\caption{Detailed data flow from the sensors to the appliances. Each
+local processing component outputs a tag (identity, posture,
+activity, light, presence, position, audio, voice identity, text);
+the broker lists the MQTT topics. Raw video and audio never leave the
+Node (R-10). The agent models are described in Module~3
+(Table~\ref{tab:models}), and their training data and selection in
+Section~\ref{sec:modelsel}.}
+\label{fig:dataflow}
+\end{figure*}
+
+Figure~\ref{fig:deploy} shows how the modules are deployed, their main
+classes, and the transport of each relationship. Inside the
+Orchestrator, a snapshot passes through the contract models, the four
+agents, conflict detection and arbitration, the validator, and
+dispatch (Fig.~\ref{fig:orch}).
+
+\begin{figure*}[!t]
+\centering
+\begin{tikzpicture}[
+mod/.style={draw,rounded corners,align=left,text width=44mm,
+  font=\scriptsize,inner sep=4pt},
+hub/.style={draw,rounded corners=10pt,align=center,text width=26mm,
+  font=\scriptsize,inner sep=4pt,fill=gray!10},
+ok/.style={-{Stealth},thick},
+todo/.style={-{Stealth},thick,dashed},
+lab/.style={font=\tiny,fill=white,inner sep=1pt,align=center},
+zone/.style={draw,dashed,rounded corners,inner sep=6pt}
+]
+\node[mod] (node) at (0,0) {\textbf{Node} (\fld{eyear-node}, Shin) --- home\\
+Room perception and voice I/O on a laptop with two radars.\\
+\fld{VisionPipeline}, \fld{FaceIdentifier}, \fld{PoseEstimator},
+\fld{ClipRestScorer}, \fld{ActivityJudge}, \fld{RadarInput},
+\fld{SingleRoomFusion}, \fld{EventBuilder}, \fld{VoiceSession},
+\fld{SpeechRecognizer}, \fld{SpeakerIdentifier}, \fld{TextWakeWord},
+\fld{MqttSink}, \fld{NodeStatusPublisher}; enrollment server
+(\fld{enroll.server}), recording replay (\fld{recorder.replay})};
+
+\node[hub] (broker) at (6.4,0) {\textbf{MQTT broker}\\Mosquitto on EC2\\1883 (password, external)\\1884 (loopback, services)};
+
+\node[mod] (wm) at (12.4,2.9) {\textbf{World Model} (\fld{eyear-worldmodel}, Lee) --- EC2\\
+Multi-Node fusion into WorldSnapshot 2.0; MQTT in, HTTP out.\\
+\fld{NodeHub}, \fld{WorldEngine}, \fld{HomeConfig},
+\fld{NodeStateMessage}, contract models, \fld{worldmodel.live}};
+
+\node[mod] (orc) at (12.4,-1.9) {\textbf{Orchestrator} (\fld{eyear-orchestrator}, Song) --- EC2\\
+Agents, arbitration, validation, dialogue, dispatch.\\
+\fld{Orchestrator}, agent functions, \fld{Models}, \fld{History},
+\fld{DialogueManager}, \fld{LlmArbiter}, \fld{MqttBridge},
+\fld{WorldSnapshot}, \fld{Decision}};
+
+\node[mod] (sim) at (6.4,-3.5) {\textbf{Appliance simulator} (\fld{worldmodel.device_sim}, Lee) --- EC2\\
+Six virtual appliances; executes commands, reports states and results.\\
+\fld{DeviceSim}};
+
+\node[mod] (app) at (12.4,-5.6) {\textbf{Application} (\fld{eyear-app}, Joung)\\
+Expo mobile app; Spring Boot backend on EC2 (port 8081).\\
+\fld{DeviceController}, \fld{RoutineController}, \fld{FamilyController},
+\fld{WorldController}, \fld{DeviceService}, \fld{WorldService}};
+
+% Node <-> broker
+\draw[ok] ([yshift=2.5mm]node.east) -- node[lab,above] {state, status,\\voice reply/command} ([yshift=2.5mm]broker.west);
+\draw[ok] ([yshift=-2.5mm]broker.west) -- node[lab,below] {speak} ([yshift=-2.5mm]node.east);
+% broker -> World Model
+\draw[ok] (broker.north) |- node[lab,pos=0.75,above] {room state, status, device state and result} (wm.west);
+% Orchestrator <-> broker
+\draw[ok] ([yshift=-2.5mm]broker.east) -| node[lab,pos=0.25,below] {voice reply/command} ([xshift=-20mm]orc.north);
+\draw[ok] ([xshift=-14mm]orc.north) |- node[lab,pos=0.75,above] {speak, device command} ([yshift=2.5mm]broker.east);
+% World Model -> Orchestrator
+\draw[ok] (wm.south) -- node[lab,right] {HTTP: sessions,\\snapshots, device results} ([xshift=6mm]orc.north);
+% simulator <-> broker
+\draw[ok] ([xshift=3mm]sim.north) -- node[lab,right] {device state\\and result} ([xshift=3mm]broker.south);
+\draw[ok] ([xshift=-3mm]broker.south) -- node[lab,left] {command} ([xshift=-3mm]sim.north);
+% application -> Orchestrator and World Model, Node
+\draw[todo] (app.north) -- node[lab,right] {HTTP control} (orc.south);
+\draw[todo] (app.east) -- ++(5mm,0) |- node[lab,pos=0.4,left] {preferences} (wm.east);
+\draw[ok] (app.west) -| node[lab,pos=0.3,below] {face and voice enrollment (home network, HTTP 8770)} ([xshift=-12mm]node.south);
+\end{tikzpicture}
+\caption{Deployment and module view. Boxes are repositories with
+their main classes and where they run; edges are directed message
+flows. Solid: implemented on both sides; where each flow has been
+exercised is given in Table~\ref{tab:integration}. Dashed: interface
+defined, not yet implemented on both sides.}
+\label{fig:deploy}
+\end{figure*}
+
+\begin{figure}[!tbp]
+\centering
+\begin{tikzpicture}[
+st/.style={draw,rounded corners,align=center,text width=58mm,
+  font=\scriptsize,inner sep=3pt},
+ar/.style={-{Stealth},thick},
+node distance=3.5mm
+]
+\node[st] (a) {\fld{server.py}: HTTP snapshot input, session check};
+\node[st,below=of a] (b) {\fld{contract.py}: \fld{WorldSnapshot} validation};
+\node[st,below=of b] (c) {\fld{agents.py}: cleaning, noise, temperature, lighting\\(\fld{features.py}, \fld{Models})};
+\node[st,below=of c] (d) {\fld{central.py}: merge, \fld{find_conflicts},\\cached choice / \fld{LlmArbiter} / \fld{fallback_choice}};
+\node[st,below=of d] (e) {\fld{central.py}: \fld{validate}, duplicates, pause};
+\node[st,below=of e] (f) {dispatch: device command, speech (\fld{voice.py});\\\fld{Decision} record};
+\draw[ar] (a) -- (b); \draw[ar] (b) -- (c); \draw[ar] (c) -- (d);
+\draw[ar] (d) -- (e); \draw[ar] (e) -- (f);
+\end{tikzpicture}
+\caption{Processing inside the Orchestrator for one snapshot.}
+\label{fig:orch}
+\end{figure}
+
+\subsection{Directory Organization}
+
+Table~\ref{tab:dirs} lists the source directories of each repository
+and the module that uses them.
+
+\begin{table*}[!t]
+\caption{Directory Organization (Main Branch Revisions Cited in Section~\ref{sec:impl})}
+\label{tab:dirs}
+\centering
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}L{0.24\textwidth}L{0.32\textwidth}L{0.12\textwidth}Y@{}}
+\toprule
+\textbf{Directory} & \textbf{Main files} & \textbf{Module} & \textbf{Purpose} \\
+\midrule
+\brk{eyear-node/vision} & \brk{pipeline.py}, \brk{face_id.py}, \brk{pose.py}, \brk{clip.py}, \brk{activity.py}, \brk{tracker.py}, \brk{continuity.py}, \brk{light.py} & Node & Camera perception \\
+\brk{eyear-node/audio} & \brk{voice_session.py}, \brk{stt.py}, \brk{vad.py}, \brk{tts.py}, \brk{wakeword.py}, \brk{classifier.py}, \brk{mic.py}, \brk{speaker_id.py}, \brk{enroll_voice.py} & Node & Voice I/O, acoustic context, speaker recognition \\
+\brk{eyear-node/radar} & \brk{ld2450.py}, \brk{ld2410c.py}, \brk{source.py}, \brk{config.py} & Node & Radar protocols and serial input \\
+\brk{eyear-node/fusion} & \brk{fuse.py}, \brk{radar_input.py}, \brk{room_state.py}, \brk{events.py} & Node & Camera--radar--voice fusion, messages \\
+\brk{eyear-node/publisher}, \brk{schema} & \brk{sinks.py}, \brk{topics.py}, \brk{fake_sender.py}, \brk{fake_voice.py}; \brk{models.py}, \brk{json/} & Node & MQTT output, simulated Nodes, message schema \\
+\brk{eyear-node/enroll}, \brk{recorder} & \brk{server.py}, \brk{service.py}, \brk{media.py}, \brk{watch.py}; \brk{replay.py}, \brk{samples/} & Node & Enrollment endpoint, recording replay \\
+\midrule
+\brk{eyear-worldmodel/worldmodel} & \brk{engine.py}, \brk{hub.py}, \brk{node_input.py}, \brk{config.py}, \brk{live.py}, \brk{device_sim.py} & World Model & State fusion, MQTT/HTTP service, appliance simulator \\
+\brk{eyear-worldmodel/worldmodel/contract} & \brk{models.py}, \brk{semantic.py}, \brk{receiver.py}, \brk{json/} & World Model & WorldSnapshot 2.0 schema and reference receiver \\
+\brk{eyear-worldmodel/config} & \brk{home_demo.json}, \brk{app_demo.json} & World Model & Rooms, Nodes, identities; profiles and routines until the app is connected \\
+\midrule
+\brk{eyear-orchestrator/orchestrator} & \brk{contract.py}, \brk{schemas.py}, \brk{features.py}, \brk{agents.py}, \brk{central.py}, \brk{voice.py}, \brk{llm.py}, \brk{server.py}, \brk{config.py} & Orchestrator & Agents, arbitration, service \\
+\brk{eyear-orchestrator/orchestrator} & \brk{fixtures.py}, \brk{demo.py} & Orchestrator & Scenario fixture and standalone demo \\
+\brk{eyear-orchestrator/dataset}, \brk{models} & \brk{simulate.py}, \brk{compare.py}, \brk{train.py}; four \brk{.joblib} files, \brk{model_card.json} & Orchestrator & Training data simulator, model comparison, trained models \\
+\brk{eyear-orchestrator/tests}, \brk{examples}, \brk{docs} & \brk{test_orchestrator.py}, \brk{test_server.py}; snapshots and decisions; \brk{simulator-alignment.md}, \brk{model-selection.md} & Orchestrator & Tests, examples, integration notes, model selection record \\
+\midrule
+\brk{eyear-app/app/src} & \brk{app/(tabs)}, \brk{app/devices}, \brk{app/routines}, \brk{app/family}, \brk{app/enroll}, \brk{app/node.tsx}, \brk{app/floorplan.tsx}, \brk{app/apartments.tsx}, \brk{components}, \brk{lib/node.ts} & Application & Expo screens, API and Node enrollment clients \\
+\brk{eyear-app/backend/src} & controllers, services (\brk{DeviceService}, \brk{RoutineScheduler}, \brk{DeviceSimulator}, \brk{ApartmentService}, \brk{FamilyService}, \brk{WorldService}), entities & Application & Spring Boot backend \\
+\midrule
+\brk{eyear-team/deploy} & \brk{eyear-deploy.sh}, \brk{systemd/*.service}, \brk{systemd/eyear-deploy.timer}, \brk{mosquitto/eyear.conf}, \brk{*.env.example} & Server & EC2 configuration and automatic deployment \\
+\brk{eyear-team/docs}, \brk{inbox} & \brk{connections.md}, \brk{integration_2026-11-26.md}; one message file per member & All & Connection overview, integration plan, team messages \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\subsection{Implementation Status}
+\label{sec:impl}
+
+The descriptions refer to the main branches at Node \fld{2b1dc1f},
+World Model \fld{fd6a497}, Orchestrator \fld{765f010}, and
+application \fld{41c95ba}, and to the server configuration in the team
+repository. The presentation page and video in Fig.~\ref{fig:sim}
+were added to the World Model repository later and refer to revision
+\fld{2a36fce}. Table~\ref{tab:integration} gives the status of each
+connection.
+
+\begin{table*}[!t]
+\caption{Connection Status}
+\label{tab:integration}
+\centering
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}L{0.24\textwidth}L{0.17\textwidth}Y@{}}
+\toprule
+\textbf{Flow} & \textbf{Transport} & \textbf{Status} \\
+\midrule
+Room state, Node status: Node $\to$ World Model & MQTT & Implemented on both sides (QoS 1; boot identifier and status topic used). Exercised on team laptops by replaying a recorded 227-second stream of the physical Node. \\
+Snapshot: World Model $\to$ Orchestrator & HTTP & Implemented, including session re-registration after an Orchestrator restart and resending of a failed snapshot until a newer one succeeds. In a replay run on 25~Nov all 110 snapshots were accepted (202). \\
+Speech: Orchestrator $\to$ Node & MQTT & Implemented on both sides. With the server deployment, the physical Node played the question and recognized a short spoken answer (26~Nov). \\
+Reply, command: Node $\to$ Orchestrator & MQTT & Implemented on both sides; Node 0.2 messages accepted by the Orchestrator. \\
+Device command: Orchestrator $\to$ appliance simulator & MQTT & Implemented; the simulator applies commands for the six appliances. \\
+Device state and result: simulator $\to$ World Model $\to$ Orchestrator & MQTT, HTTP & Implemented; results are forwarded with the session and revision. In a local run with the simulator, the question, answer, curtain and light commands, AC off, and a cleaning start appeared in order, and the simulator returned completed results. \\
+Preferences: application $\to$ World Model & HTTP (World Model polls) & Application side implemented: the backend serves residents' identities and preferred temperatures at \brk{/api/world/homes/{id}/app-data} and accepts snapshots for its presence view, both with a separate World Model key. The World Model does not call them yet and reads profiles and routines from \brk{config/app_demo.json}. \\
+Controls: application $\to$ Orchestrator & HTTP & Orchestrator endpoint implemented; application client pending. \\
+Enrollment: application $\to$ Node & HTTP (home network) & Implemented on both sides: the application pairs with the Node by QR code and sends photos and recordings; the Node endpoint is tested. Face and voice enrollment from the application on the physical Node was tested by the team and worked. \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\subsection{Module 1: EYEAR Node}
+
+\textbf{Purpose.} Turns camera, microphone, and radar input in one
+room into semantic room state messages, and plays and listens for
+speech. \textbf{Location:} \fld{eyear-node}; entry point \fld{main.py}.
+
+\textbf{Vision.} \fld{VisionPipeline} runs \fld{PoseEstimator}
+(MediaPipe pose landmarks to posture), \fld{FaceIdentifier}
+(InsightFace \fld{buffalo_l}, cosine threshold 0.40, enrolled
+faces), \fld{CameraTracker}, \fld{ClipRestScorer} (MobileCLIP2-S2
+image--text rest probability), and \fld{ActivityJudge} (RESTING
+after lying and rest agreement for 5\,s). \fld{SinglePersonContinuity}
+keeps the last camera state for a few seconds when the single
+occupant is briefly not visible.
+
+\textbf{Radar and fusion.} \fld{Ld2450StreamParser} and
+\fld{Ld2410StreamParser} decode the UART frames (256000 baud for the
+LD2450 through a CP2102 adapter, 270000 baud configured for the
+LD2410C through its CH340 adapter);
+\fld{SerialSource} reads the ports; \fld{RadarInput} converts targets
+to the room frame with a 3.75\,m range limit. \fld{SingleRoomFusion}
+associates camera and radar tracks, applies the occupancy rules of
+Algorithm~\ref{alg:node}, carries the earlier identity of the
+single occupant in the dark (TRACK\_CARRIED), and uses a recognized
+voice for 30\,s when the face is not visible (VOICE); \fld{RoomState}
+and \fld{EventBuilder} build version 0.2 messages with changes and
+one-second heartbeats.
+
+\textbf{Audio and voice.} \fld{MicStream} captures 16\,kHz audio;
+\fld{SpeechSegmenter} (WebRTC VAD) cuts speech segments;
+\fld{SpeechRecognizer} transcribes them with faster-whisper
+\fld{small}; \fld{TextWakeWord} finds the wake phrase in the
+transcript; \fld{Speaker} uses the macOS voice; \fld{VoiceSession}
+manages idle, command, and reply-listening states; \fld{YamnetModel}
+and \fld{ContextVoter} produce audio context labels. The speaker
+recognizer (\fld{audio/speaker_id.py}) computes CAM++ embeddings
+with sherpa-onnx and compares them with enrolled residents' voice
+features (\fld{audio.enroll_voice} records five sentences and keeps
+only the features).
+
+\textbf{Enrollment and replay.} \fld{enroll.server} exposes the
+enrollment endpoint of Table~\ref{tab:interfaces} with a six-digit
+pairing code; it rejects photos with no face, several faces, or a
+small face, and recordings without speech, and keeps only features.
+A running Node reloads changed enrollments within two seconds.
+\fld{recorder.replay} resends a recorded message stream as described
+in Section~\ref{sec:sim}; a 227-second recording of the demonstration
+room (lying down, lights-off, a passer-by, one minute of rest, and
+leaving) is included for teammates.
+
+\textbf{Output and testing.} \fld{MqttSink} publishes messages (user
+name and password from environment variables) and
+\fld{NodeStatusPublisher} publishes the retained online status with
+a last-will message. \fld{ScenarioPlayer} (\fld{fake_sender.py})
+replays the scenario for simulated rooms and can skip the room of the
+physical Node, and \fld{VoiceResponder} sends scripted replies to
+speech requests so that the Orchestrator can be tested without a
+microphone. Unit tests cover activity, audio, continuity, enrollment,
+fusion, radar, replay, room state, schema, speaker recognition,
+vision, and the voice session.
+
+\subsection{Module 2: World Model, Appliance Simulator, and 3D Simulation}
+
+\textbf{Purpose.} Combines messages from all Nodes and appliance
+states into one versioned home state, stands in for the appliances,
+and visualizes the home. \textbf{Location:} \fld{eyear-worldmodel}.
+
+\textbf{World Model.} \fld{NodeHub} queues messages per Node and
+feeds \fld{WorldEngine}, which keeps Node, person, device, and
+measurement records with time-to-live values, maps Node identities
+to persons through \fld{HomeConfig}, keeps one person ID per track,
+holds a person in a room while the room stays occupied (HELD), and
+produces a WorldSnapshot 2.0 through \fld{snapshot()}; \fld{poll()}
+decides when to publish (changes immediately, at most once per second
+for value changes, and keep-alive otherwise). Profiles, routines, and
+restrictions are set through \fld{set_profiles}, \fld{set_routines},
+and \fld{set_restrictions}; the cleaning routine is included only
+after the vacuum has reported its state. The \fld{contract} package
+defines the snapshot schema with semantic checks and a reference
+receiver.
+
+\textbf{Live service.} \fld{worldmodel.live} subscribes with QoS 1 to
+the Node state and status topics and to the device state and result
+topics, feeds the hub and engine, and sends sessions, snapshots, and
+device results to the Orchestrator over HTTP. It registers a new
+session at start and again after a 409 for an unregistered session,
+and keeps one failed snapshot to resend unless a newer one succeeds,
+because the Orchestrator rejects older revisions.
+
+\textbf{Ingestion and publication.} \fld{NodeHub} stamps each message
+with its reception time and places it in a bounded per-Node queue; a
+full queue drops its oldest message because every Node message
+carries the complete room state. Messages are applied to the engine
+one at a time, so order is preserved within each Node and a malformed
+stream from one Node does not block the others. Each message is
+counted per Node as accepted, restart, duplicate, out-of-order,
+invalid, unknown Node, room mismatch, or topic mismatch, together
+with queue drops. Polling runs at a short interval so that
+simultaneous room updates yield one revision. When the sender is
+slow, a waiting snapshot is replaced by the latest one; a transmission
+already in progress is not cancelled. Revisions increase within a
+World Model session, and each snapshot passes the schema and semantic
+checks before it is released (Algorithm~\ref{alg:wm}).
+Table~\ref{tab:wm_timing} lists the code defaults; they are neither
+measured values nor targets agreed between modules.
+
+\begin{table}[!tbp]
+\caption{World Model Timing Defaults}
+\label{tab:wm_timing}
+\centering
+\footnotesize
+\begin{tabular}{@{}lr@{}}
+\toprule
+\textbf{Parameter} & \textbf{Default} \\
+\midrule
+Node observation freshness & 3\,s \\
+Device state freshness & 10\,s \\
+Environmental measurement freshness & 120\,s \\
+Activity confirmation hold & 3\,s \\
+Resident memory after loss (not held) & 30\,min \\
+Minimum interval for value-only updates & 1\,s \\
+Keepalive publication & 30\,s \\
+Snapshot polling interval & 0.2\,s \\
+Per-Node queue length & 20 messages \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{algorithm}[!tbp]
+\caption{World Model ingestion and snapshot publication}
+\label{alg:wm}
+\footnotesize
+\begin{algorithmic}[1]
+\Require Node message $m$ received at $r$; per-Node record $N$; home state $W$
+\If{$m$ fails schema validation}
+  \State Count as invalid; \Return
+\ElsIf{the Node of $m$ is not configured}
+  \State Count as unknown Node; \Return
+\ElsIf{the room of $m$ differs from the Node's configured room}
+  \State Count as room mismatch; \Return
+\EndIf
+\If{the event ID of $m$ was already accepted}
+  \State Count as duplicate; \Return
+\EndIf
+\If{$m$ has a boot ID different from $N$'s}
+  \If{the boot ID is one $N$ has already left}
+    \State Count as out-of-order; \Return
+  \EndIf
+  \State Restart: increment the epoch; release track bindings
+\ElsIf{$m.\mathit{seq} \le N.\mathit{seq}$}
+  \State Count as out-of-order; \Return
+\EndIf
+\State Update room occupancy, measurements, and $r$ in $W$
+\State Map reported tracks to person keys (one key per track)
+\Statex \textbf{On each poll:}
+\State Mark rooms of offline Nodes or Nodes silent beyond their TTL as \textsc{Unknown}
+\State Classify each person as tracked, held, or location unknown
+\If{semantic change \textbf{or} value change $\ge$1\,s apart \textbf{or} keepalive due}
+  \State Increment revision; validate; replace any waiting snapshot
+\EndIf
+\end{algorithmic}
+\end{algorithm}
+
+\textbf{Appliance simulator.} \fld{worldmodel.device_sim}
+(\fld{DeviceSim}) holds the same six appliances as the Orchestrator's
+scenario fixture (\fld{vacuum_01} docked in the kitchen,
+\fld{washer_01}, \fld{ac_room1}, \fld{ac_living}, \fld{light_room1},
+\fld{curtain_room1}), subscribes to the command topic, and publishes
+states and results as specified in Section~\ref{sec:sim}. It replaced
+the earlier plan to connect the browser simulation to the broker,
+because without appliance states the snapshot has no devices and the
+Orchestrator issues no commands.
+
+\textbf{3D simulation.} A browser page renders the floor plan,
+residents, Node sensor ranges, and virtual appliances with Three.js
+and plays the scenario steps (Fig.~\ref{fig:sim}). It is developed
+separately from the services and changes with the demonstration, so
+this document describes its behavior rather than its files. It
+contains its own simplified World
+Model and a mock decision module and is used to visualize the
+scenario; it is not connected to the server. Components exchange
+messages through an in-page bus that follows MQTT topic and wildcard
+rules. An operator can disconnect a simulated Node to show that its
+room becomes unknown rather than empty, and can adjust camera and
+radar coverage. A presentation page places this 3D view next to
+recordings of the Node screen (camera and radar views) in which team
+members act out the scenario, and advances the scenes in time with the
+recording. It shows a shortened variant of the scenario in
+Table~\ref{tab:scenario}: there is no Room~2 step, and the vacuum heads
+for Room~1 and turns back when A enters. The presentation page also
+opens the curtain on ``turn on the light''; the Orchestrator turns on
+only the light (Use Case~4).
+
+\textbf{Testing.} Unit tests cover the contract, engine, hub, receiver,
+live service, appliance simulator, and the room-handoff rule.
+
+\subsection{Module 3: Agents and Home Orchestrator}
+
+\textbf{Purpose.} Turns each snapshot into validated appliance
+commands and Node speech, and records why.
+\textbf{Location:} \brk{eyear-orchestrator/orchestrator}.
+
+\textbf{Contract and messages.} \fld{contract.py} defines
+\fld{WorldSnapshot} and its parts (\fld{Room}, \fld{Person},
+\fld{Device} with kind-specific state, \fld{Capabilities},
+\fld{Profile}, \fld{Routine}, \fld{UserRestriction}) as Pydantic
+models that reject unknown fields and check references and
+consistency. \fld{schemas.py} defines \fld{AgentProposal}
+(\fld{ProposedAction}, \fld{Restriction}, \fld{KeepPlan},
+\fld{Question}), \fld{Conflict}, \fld{Option}, \fld{LlmSelection},
+\fld{DeviceCommand}, \fld{DeviceResult}, the voice messages, and
+\fld{Decision}.
+
+\textbf{Agents.} \fld{agents.py} implements \fld{cleaning_agent},
+\fld{noise_agent}, \fld{temperature_agent}, and
+\fld{lighting_agent} with the policies of Table~\ref{tab:policies}.
+\fld{features.py} computes the same features at run time and in
+training and keeps \fld{History} (cleaning times, completed and
+remaining rooms per routine occurrence). \fld{Models} loads the
+trained models and falls back to rules if a file is missing, broken,
+or trained with a different feature order.
+
+\textbf{Central decision.} \fld{central.py} contains
+\fld{Orchestrator} with \fld{on_snapshot}, \fld{on_voice_reply},
+\fld{on_voice_command}, \fld{on_device_result}, \fld{control}, and
+\fld{decide} (Algorithm~\ref{alg:central}); \fld{find_conflicts}
+builds route and value conflicts; \fld{validate} checks actions;
+\fld{fallback_choice} gives the deterministic selection. The LLM is
+called outside the lock; if a snapshot, direct command, reply, or
+control arrives meanwhile, the plan is recomputed, and a reset or
+session change discards it. \fld{voice.py} contains
+\fld{DialogueManager} and \fld{Episode} (Algorithm~\ref{alg:voice}),
+\fld{interpret_reply}, \fld{parse_command}, and the display names
+used in questions and acknowledgements (\fld{DISPLAY_NAMES},
+\fld{personalize_ack}).
+
+\textbf{LLM interface.} \fld{LlmArbiter} (\fld{llm.py}) calls the
+\mbox{OpenAI} API with structured output (\fld{LlmSelection}), model
+\fld{gpt-6-luna}, low reasoning effort, an 8\,s timeout, and no
+automatic retry. A selection is used only if it names exactly the
+given conflicts and options. The API key is read from an environment
+file on the server and is not stored in the repository; without a
+key the fallback is used.
+
+\textbf{Service.} \fld{server.py} provides FastAPI endpoints:
+\fld{POST /v2/world/sessions}, \fld{/v2/world/snapshots} (202, or
+409/422 for unregistered sessions, old revisions, or invalid input),
+\brk{/v2/world/device-results}, \fld{/v1/control}, test inputs
+\fld{/v1/voice/reply} and \fld{/v1/voice/command}, and
+\fld{GET /v1/decisions}, \fld{/v1/status}, \fld{/v1/speech},
+\fld{/v1/schemas}. \fld{MqttBridge} subscribes to the voice topics
+with QoS 1, validates and queues messages, and handles replies and
+direct commands in two worker threads, so a direct command is not
+delayed while a reply waits for the LLM. It publishes speech and,
+with \fld{DEVICE_TRANSPORT=mqtt}, device commands, and reports
+refused publishes.
+
+\textbf{Learned scoring.} Each agent scores its options with a lightweight
+scikit-learn model trained on simulator-generated data
+(Table~\ref{tab:models}). \fld{dataset/simulate.py} generates 32
+synthetic households over 28 days; households 0--23 are used for
+training and households 24--31 only for testing. Among nine model
+families compared by cross-validation grouped by household, the family
+with the lowest mean cross-validation error was chosen for each agent;
+Section~\ref{sec:modelsel} describes the data, the candidates, and
+every result. The labels are synthetic, so the figures show agreement
+with the simulator, not real-home accuracy. On the laptop of
+Table~\ref{tab:environment}, the final training run that produced the
+shipped model files fitted the four chosen models in about 13\,s in
+total (recorded in \fld{models/model_card.json}); the fit times in
+Tables~\ref{tab:msreg} and~\ref{tab:msclf} come from the separate
+comparison run.
+
+\begin{table*}[!t]
+\caption{Learned Models on the Eight Held-Out Synthetic Households}
+\label{tab:models}
+\centering
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}L{0.09\textwidth}L{0.16\textwidth}L{0.31\textwidth}L{0.13\textwidth}Y@{}}
+\toprule
+\textbf{Agent} & \textbf{Model} & \textbf{scikit-learn configuration}
+& \textbf{Target} & \textbf{Rule vs.\ model (test)} \\
+\midrule
+Cleaning & Poly-2 Ridge Regression
+& \fld{PolynomialFeatures(2)}, \fld{StandardScaler}, \fld{Ridge}, $\alpha=1.0$
+& Cleaning need & MAE 0.3025 vs.\ 0.0709 \\
+Noise & MLP Classifier
+& \fld{MLPClassifier}, hidden layers (64, 32), early stopping
+& Disturbance & Log loss 0.5419 vs.\ 0.4833; AUC 0.7841 vs.\ 0.8361 \\
+Temperature & ElasticNet Regression
+& \fld{ElasticNet}, $\alpha=0.001$, L1 ratio 0.5
+& Thermal sensation & MAE 0.7003 vs.\ 0.3968 \\
+Lighting & HistGB Classifier
+& \fld{HistGradientBoostingClassifier}, 200 iterations, learning rate 0.05
+& Sleep intent & Log loss 0.5200 vs.\ 0.2493; AUC 0.6565 vs.\ 0.8376 \\
+\bottomrule
+\end{tabularx}
+\par\vspace{2pt}
+\parbox{\textwidth}{\footnotesize Every model is preceded by median
+imputation with missing-value indicators and standard scaling. Lower
+MAE and log loss and higher AUC are better. Cleaning predictions are
+clipped to [0, 1] at run time; the reported MAE uses unclipped
+predictions.}
+\end{table*}
+
+\subsection{Model Selection Experiment for the Agent Models}
+\label{sec:modelsel}
+
+This section records how the four models in Table~\ref{tab:models}
+were chosen: how the training data were generated, the datasets of
+the four agents, the evaluation protocol, every candidate that was
+compared, the measured results, and the choice for each agent. The
+scripts are \fld{dataset/simulate.py}, \fld{dataset/compare.py}, and
+\fld{dataset/train.py} in \fld{eyear-orchestrator}; the raw results,
+including every cross-validation fold and the model parameters, are in
+\fld{docs/model-selection/}. All data come from a household simulator.
+The numbers compare models on simulated households; they do not
+indicate accuracy in a real home.
+
+\textbf{Household simulator.} Each household is simulated for 28 days
+in 15-minute steps (96 steps per day, starting on 1 September 2026)
+with its own random generator derived from seed 7 and the household
+index. A household has two residents (probability 2/3) or three, five
+rooms (Room~1, Room~2, and the living room with Nodes; the kitchen and
+the laundry room without), a vacuum docked in the kitchen, a washer in
+the laundry room, and air conditioners in Room~1 and the living room.
+Each resident has a preferred temperature whose center is drawn from a
+normal distribution with mean 25\,$^\circ$C and standard deviation
+1.2\,$^\circ$C, rounded to 0.5\,$^\circ$C (preferred range
+$\pm$1\,$^\circ$C), a quiet-rest preference (not set with probability 0.1,
+otherwise yes with probability 0.7), and a personal comfort offset. At each
+step a resident keeps the previous location and activity with
+probability 0.6; otherwise a new location and resting state are drawn
+from time-of-day tables (for example, resting in the own bedroom with
+probability 0.9 before 07:00, and away with probability 0.6 on weekdays
+between 09:00 and 18:00). Dust accumulates in each room at a
+household-specific rate that rises with the number of residents
+present. The washer starts with probability 0.03 per step and runs for
+90 minutes. A daily cleaning routine for Room~1, Room~2, and the living
+room is requested at 10:00 with a four-hour deadline and stays due
+until 18:00 or until all three rooms are cleaned; while it is due, the
+simulator cleans one empty routine room per step.
+
+\textbf{Snapshots and observation noise.} At every step the simulator
+builds a WorldSnapshot 2.0 with the same contract classes that the
+Orchestrator accepts from the World Model, and the agent datasets are
+computed from it with the same feature functions
+(\fld{orchestrator/features.py}) that the running agents use, so the
+features in training and at run time cannot diverge. The snapshots
+contain observation noise: room occupancy is reported as
+\textsc{Unknown} in 3\% of the steps, room temperature is missing in
+40\%, a resting resident is reported as resting in 85\% of the steps
+(otherwise as other or unknown) and a resident who is not resting is
+reported as other in 95\%, an activity is confirmed in 80\% of the
+cases, posture is unknown in the dark (before 07:00 and from 23:00),
+and each room-to-room noise influence is known to the snapshot only
+with probability 0.7. The run produced 86{,}016 snapshots (32
+households $\times$ 28 days $\times$ 96 steps): 64{,}512 from the 24
+training households and 21{,}504 from the 8 test households. The labels
+are computed from hidden simulator state that is not in the snapshot,
+together with some task inputs (the noise level of the device mode,
+the candidate target temperature, and the room type):
+\begin{itemize}
+\item \emph{Cleaning need}: $1-e^{-D}$ plus Gaussian noise
+($\sigma=0.03$), where $D$ is the hidden dust level of the room; the
+label is not clipped and can fall slightly below 0 or above 1.
+\item \emph{Disturbance}: drawn with probability
+$\sigma(6\,\ell\,i - 3.2 + 1.5\,r + 1.0\,q + u_h)$, where $\ell$ is the
+noise level of the device mode, $i$ the true influence of the source
+room on the occupied room, $r$ whether a resident there is resting,
+$q$ whether a resting resident prefers quiet, and $u_h$ a household
+offset.
+\item \emph{Thermal sensation}: $(T - c - 0.4\,r - b)/1.5$ plus Gaussian
+noise ($\sigma=0.3$), where $T$ is the candidate target temperature,
+$c$ the preferred center, and $b$ the personal offset (positive: too
+warm).
+\item \emph{Sleep intent}: positive only for a resident who is truly
+resting, then drawn with probability
+$\sigma(-2 + 2.2\,\mathit{bedroom} + 2.0\,\mathit{night} +
+0.6\log(1+m) + u_h)$, where night is 21:00--03:00 and $m$ the true
+minutes of rest.
+\end{itemize}
+These hidden models are assumptions of the simulator, not measured
+behavior.
+
+\textbf{Agent datasets.} Table~\ref{tab:msdata} lists the four
+datasets derived from the snapshots. The features are the inputs the
+agents compute at run time. \fld{hour_sin} and \fld{hour_cos} place
+the time of day on a circle. For cleaning, \fld{hours_since_clean} and
+\fld{occupied_hours_since_clean} come from the cleaning history,
+\fld{hours_to_deadline} and \fld{is_due} from the routine, the three
+room-type flags from the room, and \fld{occupied_now} from the current
+occupancy. For noise, \fld{level} is the fixed noise level of the
+device mode, \fld{influence} the observed influence of the source room
+on the occupied room (1 for the same room), \fld{resting} and
+\fld{confirmed} describe residents in that room, and \fld{quiet_pref}
+is the strongest quiet preference among resting residents. For
+temperature, \fld{delta} is the candidate target minus the preferred
+center, \fld{room_delta} the room temperature minus the preferred
+center, and \fld{pref_width} the width of the preferred range. For
+lighting, \fld{log_rest_min} is $\log(1+\text{minutes})$ of the stable
+resting activity, and \fld{bright}, \fld{lying}, and \fld{confirmed}
+come from the room light level, the posture, and the activity. Each
+\fld{*_missing} feature marks an unobserved value.
+
+\begin{table*}[!t]
+\caption{Training Datasets of the Four Agents (32 Households $\times$ 28 Days, Seed 7)}
+\label{tab:msdata}
+\centering
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}L{0.08\textwidth}L{0.17\textwidth}L{0.14\textwidth}Y L{0.11\textwidth}L{0.17\textwidth}@{}}
+\toprule
+\textbf{Agent} & \textbf{One row per} & \textbf{Label (task)}
+& \textbf{Features} & \textbf{Rows (train / test)}
+& \textbf{Missing values; label statistics} \\
+\midrule
+Cleaning
+& Snapshot $\times$ routine room (3 rooms)
+& Noisy dust-derived score (regression)
+& 10: \brk{hours_since_clean}, \brk{occupied_hours_since_clean},
+\brk{hours_to_deadline}, \brk{is_due}, \brk{is_bedroom}, \brk{is_living},
+\brk{is_kitchen}, \brk{occupied_now}, \brk{hour_sin}, \brk{hour_cos}
+& 258{,}048 (193{,}536 / 64{,}512)
+& \brk{hours_to_deadline} 92.5\%, \brk{hours_since_clean} 1.6\%;
+mean 0.249 / 0.273 \\
+Noise
+& Snapshot $\times$ noise source (device, mode, source room)
+$\times$ occupied room; vacuum sources sampled at 15\%
+& Disturbance, 0/1 (classification)
+& 10: \brk{level}, \brk{influence}, \brk{influence_missing}, \brk{same_room},
+\brk{resting}, \brk{confirmed}, \brk{quiet_pref}, \brk{quiet_pref_missing},
+\brk{hour_sin}, \brk{hour_cos}
+& 84{,}657 (62{,}484 / 22{,}173)
+& \brk{influence} 37.2\%, \brk{quiet_pref} 53.5\%; positive 48.8\% / 41.9\% \\
+Temperature
+& Resident observed in Room~1 or the living room $\times$ 4 random
+targets (18--30\,$^\circ$C)
+& Thermal sensation (regression)
+& 5: \brk{delta}, \brk{room_delta}, \brk{room_temp_missing}, \brk{resting},
+\brk{pref_width}
+& 363{,}256 (265{,}704 / 97{,}552)
+& \brk{room_delta} 39.9\%; mean $-$0.70 / $-$0.64, standard deviation
+2.70 / 2.63 \\
+Lighting
+& Resident reported as resting
+& Sleep intent, 0/1 (classification)
+& 7: \brk{hour_sin}, \brk{hour_cos}, \brk{is_bedroom}, \brk{log_rest_min},
+\brk{bright}, \brk{lying}, \brk{confirmed}
+& 68{,}174 (49{,}198 / 18{,}976)
+& \brk{log_rest_min} 19.7\%; positive 89.8\% / 88.7\% \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\textbf{Split and validation.} The data are split by household:
+households 0--23 for training and 24--31 for testing (3\,:\,1), so no
+household appears in both. Within the 24 training households,
+four-fold cross-validation grouped by household (\fld{GroupKFold}, six
+households per fold) gives the score used for the choice. The test
+households are used neither for training nor for choosing a model,
+only for reporting the results afterwards. A SHA-256 fingerprint of
+each agent's feature matrix, labels, and household identifiers is
+stored with the results, so that a rerun can confirm that it used
+identical data.
+
+\textbf{Candidates.} Table~\ref{tab:mscand} lists the nine model
+families, each in its regression or classification form. Every
+candidate uses the same preprocessing, fitted on the training rows
+only: median imputation with missing-value indicators
+(\fld{SimpleImputer}) followed by \fld{StandardScaler}.
+Hyperparameters are fixed (no tuning), with \fld{random_state=0}
+wherever a model is random, except the classification elastic-net
+logistic regression (\fld{saga} solver), which has no fixed seed. Two further groups were measured for
+comparison but were not eligible for selection: the \emph{rule
+baseline}, which is the hand-written rule each agent falls back to
+without a model file (it is not trained and has no cross-validation
+score); and, for the two classification agents only,
+linear discriminant analysis and Gaussian naive Bayes as references,
+which have no regression form. No candidate was dropped because of
+file size, training time, or prediction time.
+
+\begin{table*}[!t]
+\caption{The Nine Candidate Model Families (Fixed Hyperparameters)}
+\label{tab:mscand}
+\centering
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}L{0.15\textwidth}L{0.36\textwidth}Y@{}}
+\toprule
+\textbf{Family} & \textbf{Regression (cleaning, temperature)}
+& \textbf{Classification (noise, lighting)} \\
+\midrule
+Linear & \fld{LinearRegression} & \fld{LogisticRegression}, no penalty \\
+Ridge (L2) & \fld{Ridge}, $\alpha=1.0$ & \fld{LogisticRegression}, $C=1.0$ \\
+ElasticNet & \fld{ElasticNet}, $\alpha=0.001$, L1 ratio 0.5
+& \fld{LogisticRegression}, saga solver, L1 ratio 0.5, $C=1.0$ \\
+Poly-2 & \fld{PolynomialFeatures(2)}, \fld{StandardScaler}, \fld{Ridge}, $\alpha=1.0$
+& \fld{PolynomialFeatures(2)}, \fld{StandardScaler}, \fld{LogisticRegression}, $C=1.0$ \\
+Decision tree & \fld{DecisionTreeRegressor}, maximum depth 12, at least 20 samples per leaf
+& \fld{DecisionTreeClassifier}, same settings \\
+Random forest & \fld{RandomForestRegressor}, 100 trees, maximum depth 12, at least 20 samples per leaf
+& \fld{RandomForestClassifier}, same settings \\
+Extra trees & \fld{ExtraTreesRegressor}, 100 trees, maximum depth 12, at least 20 samples per leaf
+& \fld{ExtraTreesClassifier}, same settings \\
+Hist.\ gradient boosting & \fld{HistGradientBoostingRegressor}, 200 iterations, learning rate 0.05
+& \fld{HistGradientBoostingClassifier}, same settings \\
+MLP & \fld{MLPRegressor}, hidden layers (64, 32), early stopping, at most 200 iterations
+& \fld{MLPClassifier}, same settings \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\textbf{Measurements.} The primary metric is the mean absolute error
+(MAE) for the regression agents and the log loss for the
+classification agents, because the agents use the predicted
+probabilities with thresholds; lower is better for both. Secondary
+metrics are the RMSE and $R^2$ for regression and the ROC AUC, the
+accuracy at $p\ge0.5$, and the Brier score for classification. The
+cross-validation score is the mean and standard deviation of the
+primary metric over the four folds. For the training and test scores,
+each model is refitted on all 24 training households and scored on the
+training rows and on the 8 test households; the gap is the test score
+minus the training score. The fit time is the wall-clock time to fit
+on all training rows, and the file size is that of
+\fld{joblib.dump(..., compress=3)}, the format of the shipped model
+files. The prediction time is measured with \fld{n_jobs=1} for estimators
+that offer it (other thread settings are library defaults): for the
+final estimator alone on already preprocessed test rows, as the mean
+of 300 single-row calls, and for the full pipeline including
+preprocessing, as the mean of 100 single-row calls. The median, the
+95th percentile, and the time per row of a 1000-row batch are
+recorded in the repository. The run used Python 3.13.1, scikit-learn
+1.9.1, NumPy 2.5.5, and joblib 1.6.0 on the Intel Core Ultra 7 258V
+laptop of Table~\ref{tab:environment} (8 logical CPUs, Windows 11) and
+took 11.5 minutes, of which the simulation took 42\,s. Timings vary
+between runs by up to about a factor of two for tree ensembles and
+should be compared by order of magnitude.
+
+\textbf{Selection rule.} For each agent, the shipped model is the
+candidate among the nine families with the lowest mean
+cross-validation score on the primary metric. The test households play
+no part in the choice. Tables~\ref{tab:msreg} and~\ref{tab:msclf}
+give the results of every candidate, with the rule baseline so that
+the gain can be read directly.
+
+\begin{table*}[!t]
+\caption{Candidate Results for the Regression Agents (MAE; Lower Is Better)}
+\label{tab:msreg}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lcccccccccc@{}}
+\toprule
+\textbf{Candidate} & \textbf{CV MAE} & \textbf{Train} & \textbf{Test}
+& \textbf{Gap} & \textbf{Test} & \textbf{Test}
+& \textbf{Fit} & \textbf{File} & \textbf{1-row} & \textbf{Pipeline} \\
+& \textbf{(mean $\pm$ std)} & \textbf{MAE} & \textbf{MAE}
+& & \textbf{RMSE} & \textbf{$R^2$}
+& \textbf{(s)} & \textbf{(KB)} & \textbf{(ms)} & \textbf{1-row (ms)} \\
+\midrule
+\multicolumn{11}{@{}l}{\textit{Cleaning (cleaning need)}} \\
+Rule baseline & --- & 0.3232 & 0.3025 & $-$0.0207 & 0.3633 & $-$2.478 & --- & --- & --- & --- \\
+Linear & 0.0678 $\pm$ 0.0049 & 0.0662 & 0.0730 & $+$0.0069 & 0.0974 & 0.750 & 0.3 & 1.4 & 0.10 & 1.80 \\
+Ridge (L2) & 0.0678 $\pm$ 0.0049 & 0.0662 & 0.0730 & $+$0.0069 & 0.0974 & 0.750 & 0.2 & 1.3 & 0.06 & 1.66 \\
+ElasticNet & 0.0678 $\pm$ 0.0049 & 0.0662 & 0.0730 & $+$0.0068 & 0.0973 & 0.750 & 1.0 & 1.4 & 0.15 & 3.15 \\
+\textbf{Poly-2 + ridge$^{\ast}$} & \textbf{0.0658 $\pm$ 0.0051} & \textbf{0.0638} & \textbf{0.0709} & \textbf{+0.0071} & \textbf{0.0954} & \textbf{0.760} & \textbf{1.6} & \textbf{3.3} & \textbf{0.12} & \textbf{3.64} \\
+Decision tree & 0.0670 $\pm$ 0.0046 & 0.0618 & 0.0723 & $+$0.0105 & 0.0968 & 0.753 & 0.8 & 84.8 & 0.08 & 3.68 \\
+Random forest & 0.0664 $\pm$ 0.0047 & 0.0617 & 0.0715 & $+$0.0098 & 0.0958 & 0.758 & 4.2 & 7{,}569.8 & 4.99 & 6.54 \\
+Extra trees & 0.0660 $\pm$ 0.0048 & 0.0624 & 0.0711 & $+$0.0087 & 0.0952 & 0.761 & 3.2 & 7{,}498.7 & 5.00 & 6.75 \\
+Hist.\ gradient boosting & 0.0660 $\pm$ 0.0048 & 0.0628 & 0.0708 & $+$0.0081 & 0.0949 & 0.763 & 2.3 & 300.7 & 2.84 & 4.77 \\
+MLP & 0.0661 $\pm$ 0.0049 & 0.0632 & 0.0715 & $+$0.0083 & 0.0957 & 0.758 & 64.4 & 66.6 & 0.17 & 3.35 \\
+\midrule
+\multicolumn{11}{@{}l}{\textit{Temperature (thermal sensation)}} \\
+Rule baseline & --- & 0.6986 & 0.7003 & $+$0.0017 & 0.8601 & 0.893 & --- & --- & --- & --- \\
+Linear & 0.3682 $\pm$ 0.0591 & 0.3583 & 0.3969 & $+$0.0386 & 0.4868 & 0.966 & 0.3 & 1.1 & 0.14 & 4.02 \\
+Ridge (L2) & 0.3682 $\pm$ 0.0591 & 0.3583 & 0.3969 & $+$0.0386 & 0.4868 & 0.966 & 0.2 & 1.1 & 0.14 & 3.57 \\
+\textbf{ElasticNet$^{\ast}$} & \textbf{0.3681 $\pm$ 0.0590} & \textbf{0.3583} & \textbf{0.3968} & \textbf{+0.0385} & \textbf{0.4866} & \textbf{0.966} & \textbf{0.2} & \textbf{1.2} & \textbf{0.14} & \textbf{3.29} \\
+Poly-2 + ridge & 0.3686 $\pm$ 0.0590 & 0.3583 & 0.3970 & $+$0.0387 & 0.4868 & 0.966 & 0.6 & 1.7 & 0.13 & 3.63 \\
+Decision tree & 0.3734 $\pm$ 0.0547 & 0.3476 & 0.4162 & $+$0.0686 & 0.5073 & 0.963 & 0.6 & 90.7 & 0.16 & 3.53 \\
+Random forest & 0.3726 $\pm$ 0.0549 & 0.3474 & 0.4156 & $+$0.0682 & 0.5063 & 0.963 & 3.9 & 8{,}078.2 & 10.38 & 14.92 \\
+Extra trees & 0.3702 $\pm$ 0.0552 & 0.3497 & 0.4121 & $+$0.0624 & 0.5020 & 0.964 & 3.8 & 3{,}233.8 & 10.33 & 13.63 \\
+Hist.\ gradient boosting & 0.3715 $\pm$ 0.0568 & 0.3498 & 0.4124 & $+$0.0626 & 0.5020 & 0.964 & 2.7 & 290.0 & 3.53 & 6.47 \\
+MLP & 0.3733 $\pm$ 0.0621 & 0.3583 & 0.3972 & $+$0.0389 & 0.4871 & 0.966 & 19.3 & 64.2 & 0.13 & 3.21 \\
+\bottomrule
+\end{tabular*}
+\par\vspace{2pt}
+\parbox{\textwidth}{\scriptsize Bold with $^{\ast}$: shipped model.
+Gap: test MAE minus training MAE. 1-row: final estimator
+only, preprocessing excluded; Pipeline 1-row: including preprocessing.}
+\end{table*}
+
+\begin{table*}[!t]
+\caption{Candidate Results for the Classification Agents (Log Loss; Lower Is Better)}
+\label{tab:msclf}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lccccccccccc@{}}
+\toprule
+\textbf{Candidate} & \textbf{CV log loss} & \textbf{Train} & \textbf{Test}
+& \textbf{Gap} & \textbf{Test} & \textbf{Test} & \textbf{Test}
+& \textbf{Fit} & \textbf{File} & \textbf{1-row} & \textbf{Pipeline} \\
+& \textbf{(mean $\pm$ std)} & \textbf{log loss} & \textbf{log loss}
+& & \textbf{AUC} & \textbf{accuracy} & \textbf{Brier}
+& \textbf{(s)} & \textbf{(KB)} & \textbf{(ms)} & \textbf{1-row (ms)} \\
+\midrule
+\multicolumn{12}{@{}l}{\textit{Noise (disturbance; 41.9\% positive in the test households)}} \\
+Rule baseline & --- & 0.6071 & 0.5419 & $-$0.0652 & 0.784 & 0.753 & 0.1750 & --- & --- & --- & --- \\
+Logistic (no penalty) & 0.4992 $\pm$ 0.0036 & 0.4950 & 0.4928 & $-$0.0022 & 0.826 & 0.756 & 0.1630 & 0.2 & 1.4 & 0.21 & 4.33 \\
+Logistic (L2) & 0.4992 $\pm$ 0.0036 & 0.4950 & 0.4928 & $-$0.0022 & 0.826 & 0.756 & 0.1630 & 0.2 & 1.5 & 0.17 & 3.54 \\
+Logistic (elastic net) & 0.4992 $\pm$ 0.0036 & 0.4950 & 0.4928 & $-$0.0022 & 0.826 & 0.756 & 0.1629 & 0.4 & 1.5 & 0.19 & 4.17 \\
+Poly-2 + logistic & 0.4892 $\pm$ 0.0058 & 0.4820 & 0.4842 & $+$0.0023 & 0.835 & 0.760 & 0.1592 & 0.9 & 3.7 & 0.17 & 4.16 \\
+Decision tree & 0.5589 $\pm$ 0.0269 & 0.4536 & 0.5315 & $+$0.0779 & 0.824 & 0.749 & 0.1656 & 0.2 & 44.7 & 0.16 & 3.39 \\
+Random forest & 0.4941 $\pm$ 0.0118 & 0.4574 & 0.4894 & $+$0.0320 & 0.833 & 0.761 & 0.1600 & 0.9 & 3{,}746.8 & 9.28 & 12.76 \\
+Extra trees & 0.4874 $\pm$ 0.0072 & 0.4667 & 0.4862 & $+$0.0195 & 0.836 & 0.766 & 0.1591 & 0.8 & 4{,}126.1 & 9.80 & 13.21 \\
+Hist.\ gradient boosting & 0.5021 $\pm$ 0.0113 & 0.4618 & 0.4937 & $+$0.0319 & 0.827 & 0.765 & 0.1627 & 1.2 & 247.7 & 2.87 & 5.81 \\
+\textbf{MLP$^{\ast}$} & \textbf{0.4854 $\pm$ 0.0070} & \textbf{0.4746} & \textbf{0.4833} & \textbf{+0.0087} & \textbf{0.836} & \textbf{0.768} & \textbf{0.1588} & \textbf{11.9} & \textbf{73.5} & \textbf{0.18} & \textbf{3.65} \\
+\textit{LDA (reference)} & 0.5047 $\pm$ 0.0031 & 0.4997 & 0.4856 & $-$0.0142 & 0.826 & 0.754 & 0.1605 & 0.1 & 1.8 & 0.20 & 3.50 \\
+\textit{Gaussian NB (reference)} & 0.8808 $\pm$ 0.0433 & 0.8679 & 0.8106 & $-$0.0573 & 0.796 & 0.755 & 0.1896 & 0.1 & 1.6 & 0.33 & 3.91 \\
+\midrule
+\multicolumn{12}{@{}l}{\textit{Lighting (sleep intent; 88.7\% positive in the test households)}} \\
+Rule baseline & --- & 0.5129 & 0.5200 & $+$0.0071 & 0.656 & 0.578 & 0.1828 & --- & --- & --- & --- \\
+Logistic (no penalty) & 0.2367 $\pm$ 0.0087 & 0.2365 & 0.2580 & $+$0.0215 & 0.822 & 0.906 & 0.0729 & 0.1 & 1.3 & 0.25 & 3.28 \\
+Logistic (L2) & 0.2367 $\pm$ 0.0087 & 0.2365 & 0.2580 & $+$0.0215 & 0.822 & 0.906 & 0.0729 & 0.1 & 1.3 & 0.32 & 3.67 \\
+Logistic (elastic net) & 0.2367 $\pm$ 0.0087 & 0.2365 & 0.2580 & $+$0.0215 & 0.822 & 0.906 & 0.0729 & 0.4 & 1.3 & 0.26 & 3.41 \\
+Poly-2 + logistic & 0.2299 $\pm$ 0.0085 & 0.2295 & 0.2503 & $+$0.0208 & 0.836 & 0.908 & 0.0709 & 0.3 & 2.6 & 0.17 & 4.08 \\
+Decision tree & 0.2503 $\pm$ 0.0161 & 0.2202 & 0.2675 & $+$0.0473 & 0.829 & 0.907 & 0.0712 & 0.1 & 22.8 & 0.15 & 3.40 \\
+Random forest & 0.2310 $\pm$ 0.0094 & 0.2214 & 0.2526 & $+$0.0312 & 0.833 & 0.907 & 0.0711 & 0.6 & 1{,}965.8 & 9.58 & 13.27 \\
+Extra trees & 0.2301 $\pm$ 0.0087 & 0.2229 & 0.2510 & $+$0.0281 & 0.834 & 0.908 & 0.0710 & 0.5 & 2{,}090.1 & 9.35 & 13.06 \\
+\textbf{Hist.\ gradient boosting$^{\ast}$} & \textbf{0.2289 $\pm$ 0.0091} & \textbf{0.2234} & \textbf{0.2493} & \textbf{+0.0259} & \textbf{0.838} & \textbf{0.908} & \textbf{0.0705} & \textbf{0.7} & \textbf{113.9} & \textbf{1.34} & \textbf{4.79} \\
+MLP & 0.2317 $\pm$ 0.0076 & 0.2311 & 0.2547 & $+$0.0236 & 0.831 & 0.908 & 0.0717 & 3.2 & 67.3 & 0.20 & 3.34 \\
+\textit{LDA (reference)} & 0.2615 $\pm$ 0.0143 & 0.2611 & 0.2921 & $+$0.0310 & 0.819 & 0.906 & 0.0762 & 0.1 & 1.6 & 0.29 & 3.46 \\
+\textit{Gaussian NB (reference)} & 0.9474 $\pm$ 0.0451 & 0.9473 & 1.0741 & $+$0.1268 & 0.767 & 0.908 & 0.0921 & 0.1 & 1.4 & 0.34 & 3.59 \\
+\bottomrule
+\end{tabular*}
+\par\vspace{2pt}
+\parbox{\textwidth}{\scriptsize Bold with $^{\ast}$: shipped model.
+Italic: reference models measured for comparison only; not
+eligible. Gap: test log loss minus training log
+loss. Accuracy at $p\ge0.5$. 1-row: final estimator only,
+preprocessing excluded; Pipeline 1-row: including preprocessing.}
+\end{table*}
+
+\textbf{Choice per agent.} \emph{Cleaning: Poly-2 Ridge Regression.}
+It has the lowest cross-validation MAE (0.0658). Extra trees,
+histogram gradient boosting, and the MLP follow within 0.0003, well
+inside one fold standard deviation (about 0.005), so these models are
+close; the polynomial model is also one of the smallest (3.3\,KB) and
+fastest. The plain linear models have a slightly higher mean (0.0678);
+adding degree-2 terms modestly reduced the mean cross-validation MAE. Every model
+reduces the test MAE of the rule by about a factor of four.
+
+\emph{Noise: MLP Classifier.} It has the lowest cross-validation log
+loss (0.4854), followed by extra trees (0.4874) and the polynomial
+logistic model (0.4892). Its train--test gap is small ($+$0.009),
+whereas the single decision tree overfits strongly ($+$0.078) and
+histogram gradient boosting is worse than the linear models in
+cross-validation. The noise agent proposes the low-noise mode
+at a predicted probability of 0.5 or more.
+
+\emph{Temperature: ElasticNet Regression.} All four linear-family
+models are practically tied (cross-validation MAE 0.3681--0.3686, test
+MAE 0.3968--0.3970, $R^2$ 0.966); ElasticNet has the lowest
+cross-validation mean, by a margin far below the fold standard
+deviation (0.059), and is chosen by the same rule as the other agents.
+The tree-based models fit the training rows better but generalize
+worse (train--test gap about $+$0.06 against $+$0.039 for the linear
+models), which is consistent with a label that is close to linear in
+the features. The temperature agent chooses the target that minimizes
+the sum of the squared predicted sensations of the residents present,
+and a linear model keeps that search smooth.
+
+\emph{Lighting: HistGB Classifier.} It has the lowest
+cross-validation log loss (0.2289), with the polynomial logistic model
+(0.2299) and extra trees (0.2301) close behind. Accuracy does not
+separate the models here: 88.7\% of the test rows are positive, and
+every candidate's accuracy is 0.906--0.908; log loss and AUC (0.838,
+the highest) do. The lighting agent asks the sleep question at a
+predicted probability of 0.3 or more, so calibrated probabilities
+matter.
+
+\textbf{Shipped models.} \fld{dataset/train.py} fits exactly these four
+configurations on the 24 training households and saves each as
+\fld{models/<agent>.joblib} together with its kind and
+feature list; \fld{models/model_card.json} records for each model its
+cross-validation folds, training and test metrics, the test metrics of
+the rule baseline, the fit time, the file size, and the single-row
+prediction time. Their predictions are identical to those of the
+corresponding candidates above. At run time the cleaning prediction is
+clipped to 0--1, and a model is used only if
+its saved feature list matches the agent's current feature order;
+otherwise the agent falls back to its rule. With these models the
+standalone scenario (t0--t7) produces the expected device commands,
+speech, and questions (Fig.~\ref{fig:trace}).
+
+\textbf{Limitations of the experiment.} The data are simulated, so the
+ranking may differ in real homes, and the absolute numbers say nothing
+about real-world accuracy. Hyperparameters were fixed rather than
+tuned for every family, so a tuned model of another family could rank
+differently. Many differences between the best candidates are smaller
+than one fold standard deviation; the rule is deterministic, but those
+candidates should be read as roughly equivalent. Prediction times
+depend on the machine and vary between runs.
+
+\subsection{Module 4: Application}
+
+\textbf{Purpose.} User-facing ThinQ-style interface.
+\textbf{Location:} \fld{eyear-app}. The Expo client (\fld{app/src})
+provides login, home, device list and detail, device registration,
+routines, diagnosis, notification, apartment search, and floor-plan
+screens; on the floor plan a user places furniture and EYEAR sensors.
+Family screens keep each member's display name and preferred
+temperature; the enrollment screens pair with the Node by its QR code,
+take photos or record voice clips, and send them to the Node's
+enrollment endpoint (\fld{lib/node.ts}); a demonstration mode shows the
+flow without a Node. The Spring Boot backend (\fld{backend/src})
+provides REST controllers for authentication (including social login),
+homes, devices, routines, notifications, family members, and apartment
+search (through the public data portal); services for device commands,
+routine scheduling, energy, and a \fld{DeviceSimulator}; and JPA
+entities persisted in PostgreSQL. \fld{WorldController} offers the
+World Model the residents' profiles and accepts its snapshots;
+\fld{WorldService} keeps the latest one in memory and answers the
+app's question of who is in which room. The backend runs on the server
+(port 8081) with its keys in protected files outside the repository.
+The World Model does not yet use these endpoints, and the control
+client for the Orchestrator is pending (Table~\ref{tab:integration}).
+
+\subsection{Module 5: Server Deployment}
+\label{sec:deploy}
+
+\textbf{Purpose.} Keeps the broker and central services running for
+the whole team. \textbf{Location:} \fld{eyear-team/deploy}.
+
+The server is one EC2 t3.medium instance in the Seoul region (Ubuntu
+24.04, 4\,GB memory with 2\,GB swap, 20\,GB disk, fixed public IP).
+Mosquitto listens on port 1883 for the Node and teammates (user name
+and password required) and on port 1884 on the loopback interface for
+the services, which do not support broker login. The security group
+admits only SSH (administrators' addresses), MQTT 1883, and the
+application backend (8081); the Orchestrator (8765), internal broker,
+database, and enrollment ports are closed. Four systemd services run
+the Orchestrator, the World Model (\fld{worldmodel.live}), the
+appliance simulator, and the application backend; they start at boot
+and restart after a failure. A timer runs \fld{eyear-deploy.sh} 60
+seconds after its previous run finishes: when the main branch of the
+Orchestrator, World Model, or application repository has a new commit,
+the script installs or builds it and restarts the affected services
+(for the World Model repository, both the World Model and the appliance
+simulator). The script is written to return to the previous commit (or
+the previous application archive) if installation fails or a service is
+not active after the restart; this rollback path is configured but has
+not been exercised deliberately. By team procedure, deployment is
+suspended with a freeze file during rehearsals and demonstrations, code
+is never edited on the server, and keys are kept only in protected
+environment files there.
+
+\begin{figure*}[!t]
+\centering
+\scriptsize
+\begin{verbatim}
+[t0] rev 101 snapshot    cmd  ac_living.set_power {power: on}
+                         cmd  ac_living.set_target_temperature {target_c: 26.0}
+                         cmd  ac_living.set_airflow_target {person_id: person_b}
+[t1] rev 105 snapshot    cmd  washer_01.set_mode {mode: low_noise}
+                         cmd  ac_room1.set_power {power: on}
+                         cmd  ac_room1.set_airflow_target {person_id: person_a}
+                         cmd  vacuum_01.return_to_dock {}
+                         conflict vacuum_01:route  next room1 ROOM_OCCUPIED  keep_plan vs return_to_dock
+                                  -> return_to_dock [fallback] FALLBACK_AVOID_OCCUPIED_ROOM
+[t2] rev 110 snapshot    speak room1 "A, are you going to sleep?" (expect_reply)
+                         held vacuum_01.start_cleaning [room1]: WAIT_UNTIL_EMPTY:room1(ROOM_OCCUPIED_RESTING)
+[t2] voice_reply:yes     cmd  light_room1.set_power {power: off}
+                         cmd  curtain_room1.set_curtain_position {position_pct: 0}
+[t3], [t4]               held vacuum_01.start_cleaning [room1]: WAIT_UNTIL_EMPTY (no question repeated)
+[t5] voice_command       cmd  light_room1.set_power {power: on}     speak room1 "Yes A, turning on the light."
+[t5] rev 116 snapshot    held vacuum_01.start_cleaning [room1]: WAIT_UNTIL_EMPTY:room1(ROOM_OCCUPIED)
+[t6] rev 117 snapshot    cmd  vacuum_01.start_cleaning {room_ids: [room1], mode: normal}
+                         cmd  washer_01.set_mode {mode: normal}
+                         cmd  ac_room1.set_power {power: off}
+[t7] rev 121 snapshot    cmd  ac_living.set_target_temperature {target_c: 25.0}
+                         cmd  ac_living.set_airflow_target {person_id: person_a}
+\end{verbatim}
+\caption{Standalone scenario run of the Orchestrator (revision
+\fld{765f010}, deterministic fallback, simulated appliances). The
+console labels and spoken sentences are Korean in the program and are
+translated and abridged here; the fixture's resident has no configured
+display name, so the label ``A'' is spoken.}
+\label{fig:trace}
+\end{figure*}
+
+\subsection{Testing}
+\label{sec:impl-test}
+
+The Orchestrator has 102 automated tests (\fld{pytest}), all passing
+on revision \fld{765f010}: 96 cover contract validation, agents,
+conflicts, LLM selection and fallback, dialogue, display names,
+direct commands, pending commands, retries, the MQTT workers, and the
+full scenario, and 6 cover the HTTP service. The scenario test replays
+t0--t7 and checks the key commands of each step and the absence of
+forbidden ones (for example, no vacuum start while Room~1 is
+occupied). The World Model's 128 unit tests pass on revision
+\fld{fd6a497}. Of the Node's unit tests, those that do not need the
+camera libraries were re-run on Windows for this document: 169
+passed and 2 were skipped; one enrollment test needs an audio decoding
+library that was not installed in that environment, and the camera
+tests run on the Node laptop. All three runs were made for this
+document.
+
+Beyond unit tests, the chain was run across modules in three settings.
+\emph{Local replay:} on 25 November, a recorded stream of the
+physical Node was replayed on a team laptop into the World Model
+service and the Orchestrator (without the LLM); all 110 snapshots were
+accepted and the sleep question was published. This run exposed two
+defects: the question was sent twice in one rest period, because the
+person ID changed when the face was recognized after lying down (fixed
+in the World Model by keeping one person ID per track), and the
+question used a raw identity label instead of a name. Display names
+were then added for recognized residents; a resident who is not yet
+identified is still addressed with the raw label ``UNKNOWN''
+(Section~\ref{sec:discussion}). On 26 November, after the World Model fix, the
+full 227-second recording was replayed in the same way: the question
+was sent once, the rest episode ended after the resident left, and all
+snapshots were accepted.
+\emph{Local appliance integration:} with the appliance simulator added
+on another laptop, the replay produced the question, a scripted ``yes''
+answer, the curtain and light commands with completed results, and,
+after the resident left, AC off and a cleaning start for which the
+simulator returned a completed result; an empty Room~2 had to be
+published separately for the cleaning start. \emph{Server deployment
+with the physical Node:} on 26~November the physical Node was connected
+to the services on the EC2 instance, played the sleep question, and
+recognized a short spoken answer. A complete t0--t7 run on the server
+with the physical Node has not yet been recorded.
+
+Separately from these runs, enrollment was tested with the application:
+the team registered a resident's face and voice from the application on
+the physical Node in the home network, and the enrollment worked.
+
+\section{Use Cases}
+\label{sec:uc}
+
+Each use case lists the requirements it demonstrates, its steps, and
+the evidence available now. UC1--UC7 can be reproduced on one laptop
+with the Orchestrator's standalone scenario run (\fld{python -m
+orchestrator.demo}), which replays the scenario snapshots with
+simulated appliances and the deterministic fallback, and with the
+automated tests; Figure~\ref{fig:trace} shows the run. UC8 runs the
+services together with a recorded Node stream. Figure~\ref{fig:sim}
+shows four scenes of the 3D simulation that visualize the expected
+behavior of UC1, UC2, UC3, and UC5.
+
+\begin{figure*}[!t]
+\centering
+\begin{tabular}{@{}>{\centering\arraybackslash}p{0.49\textwidth}@{\hspace{0.02\textwidth}}>{\centering\arraybackslash}p{0.49\textwidth}@{}}
+\simshot{figs/present-a-entry.png}{Room 1 occupied: vacuum returns to dock} &
+\simshot{figs/present-b-answer.png}{Sleep question and answer} \\[1pt]
+\footnotesize (a) Room~1 occupied: vacuum returns to dock; washer to low-noise (UC1, UC2) &
+\footnotesize (b) Sleep question and the answer ``yes'' (UC3) \\[4pt]
+\simshot{figs/present-c-resume.png}{Room 1 empty: cleaning resumes} &
+\simshot{figs/present-d-living-ac.png}{Living-room air conditioning} \\[1pt]
+\footnotesize (c) Room~1 empty: cleaning resumes in Room~1; AC off; washer normal (UC1, UC2, UC5) &
+\footnotesize (d) Living room: AC target 25$^\circ$C, airflow toward A (UC5)
+\end{tabular}
+\caption{Presentation page of the 3D simulation (labels in Korean; the
+scene bar is cropped). The inset plays recordings of the Node screen
+(camera and radar views) in which team members act out the scenario;
+the 3D view, appliance states, and speech bubbles are rendered by the
+page's mock decision module in time with the recording. A appears under
+the team member's name. The figure visualizes the scenario and is not
+output of the deployed services; the services are evaluated in
+Section~\ref{sec:impl-test}. (d) shows the result of this scene; the
+general air-conditioning policy is described in Use Case~5.}
+\label{fig:sim}
+\end{figure*}
+
+\begin{table*}[!t]
+\caption{Automated Orchestrator Tests Supporting Use Cases 1--7 (revision \textnormal{\texttt{765f010}}, all passing)}
+\label{tab:uctests}
+\centering
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}L{0.06\textwidth}Y@{}}
+\toprule
+\textbf{Case} & \textbf{Tests (\fld{tests/test_orchestrator.py}, \fld{tests/test_server.py})} \\
+\midrule
+UC1 & \brk{test_scenario_matches_demo}, \brk{test_llm_return_choice_is_used_once_and_kept}, \brk{test_llm_keep_plan_sends_no_vacuum_command}, \brk{test_invalid_llm_choice_falls_back}, \brk{test_hold_is_kept_without_asking_llm_while_room1_is_not_confirmed_empty}, \brk{test_return_is_not_asked_again_before_vacuum_state_updates}, \brk{test_room1_only_restarts_and_room2_is_never_added_even_after_failed_publish} \\
+UC2 & \brk{test_scenario_matches_demo} (t1 low-noise, t6 normal) \\
+UC3 & \brk{test_no_or_missing_reply_keeps_lights}, \brk{test_interpret_reply}, \brk{test_reply_interpretation_is_strict}, \brk{test_reply_from_other_room_or_node_is_ignored}, \brk{test_question_is_void_after_person_is_seen_in_another_room}, \brk{test_late_reply_within_queue_allowance_is_accepted} \\
+UC4 & \brk{test_only_whole_single_commands_are_executed}, \brk{test_negated_or_question_commands_are_not_parsed}, \brk{test_low_confidence_and_duplicate_commands_are_not_executed}, \brk{test_voice_command_from_unregistered_node_is_ignored_but_works_while_paused}, \brk{test_direct_command_is_refused_when_state_is_old} \\
+UC5 & \brk{test_scenario_matches_demo} (t0, t1, t6, t7) \\
+UC6 & \brk{test_paused_orchestrator_sends_nothing}, \brk{test_pause_during_llm_wait_blocks_plan_and_resume_decides_immediately}, \brk{test_reset_during_llm_wait_discards_the_plan}, \brk{test_decision_is_recorded_and_question_asked} \\
+UC7 & \brk{test_invalid_snapshot_is_422}, \brk{test_unregistered_session_is_409}, \brk{test_accept_duplicate_conflict_and_old_revision}, \brk{test_contract_semantic_checks}, \brk{test_stale_device_state_is_not_commanded}, \brk{test_validator_rejects_unsupported_and_out_of_range}, \brk{test_mqtt_bridge_queues_messages_and_checks_topic_room_and_fields} \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\begin{table*}[!t]
+\caption{Requirement-to-Specification and Evidence Mapping}
+\label{tab:trace}
+\centering
+\footnotesize
+\begin{tabularx}{\textwidth}{
+@{}L{0.09\textwidth}L{0.17\textwidth}Y@{}
+}
+\toprule
+\textbf{Requirement} & \textbf{Specification}
+& \textbf{Evidence now (scope)} \\
+\midrule
+R-01 & Secs.~\ref{sec:agents}, \ref{sec:central}; UC1, UC8
+& Orchestrator scenario and tests with the fallback and LLM selection
+checks; cleaning start and completion through the appliance simulator
+(local run); a full run with the live LLM is a separate verification
+item. \\
+R-02 & Secs.~\ref{sec:agents}, \ref{sec:voice}; UC2, UC3
+& Orchestrator scenario and dialogue tests; Node voice tests; question
+and spoken answer with the physical Node. \\
+R-03 & Secs.~\ref{sec:central}, \ref{sec:sim}; UC4, UC6
+& Orchestrator control and trace tests; app control client pending. \\
+R-04--R-10 & Sec.~\ref{sec:node}; Module 1
+& Node implementation and unit tests, including speaker recognition
+and enrollment; physical Node in Room~1; enrollment from the application tested. \\
+R-11 & Sec.~\ref{sec:flow}
+& Node 0.2 schema and examples, accepted by the World Model service
+from a recorded physical-Node stream. \\
+R-12 & Sec.~\ref{sec:world}; Module 2
+& Boot identifier, status topic, and per-Node ordering in the World
+Model; ordering across Nodes not enforced. \\
+R-13--R-14 & Secs.~\ref{sec:flow}, \ref{sec:world}; UC7, UC8
+& WorldSnapshot 2.0 contract validated on both sides; snapshots
+accepted from the live service. \\
+R-15--R-17 & Secs.~\ref{sec:agents}, \ref{sec:central}; UC1--UC5
+& Orchestrator tests, including invalid LLM selection and fallback. \\
+R-18--R-19 & Secs.~\ref{sec:world}, \ref{sec:central}; UC6
+& Decision key and records tested; device results correlate with commands but do not add records. \\
+R-20 & Module 3, Sec.~\ref{sec:modelsel}, Table~\ref{tab:models}
+& Four models chosen by cross-validation among nine model families,
+with rule fallback; synthetic evaluation only. \\
+R-21 & Sec.~\ref{sec:sim}; Module 2; Fig.~\ref{fig:sim}
+& 3D simulation of the scripted scenario and a presentation page with
+staged Node recordings; mock decision module; not connected to the
+server. \\
+R-22--R-23 & Sec.~\ref{sec:sim}; Modules 1, 2; UC8
+& Appliance simulator on the shared topics; recorded Node stream
+replay; replay clock in the Orchestrator. \\
+R-24 & Sec.~\ref{sec:verification}
+& Mocks, replay, and fallback tested. \\
+R-25 & Sec.~\ref{sec:verification}
+& Not yet measured. \\
+R-26 & Sec.~\ref{sec:verification}; Module 5; UC7
+& Input rejection and registered-Node checks tested; broker password
+and closed internal ports on the server; no encryption in transit. \\
+R-27 & Sec.~\ref{sec:voice}; UC3, UC4
+& Formats compatible on both sides; question and answer with the
+physical Node. \\
+R-28 & Sec.~\ref{sec:sim}; Module 4
+& App and backend implemented, including family and enrollment
+screens; the World Model does not yet use the preference endpoint;
+control client pending. \\
+R-29 & Module 5
+& Services and automatic deployment running on the server; rollback
+configured but not exercised deliberately. \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\subsection{Use Case 1: Vacuum Returns and Resumes the Held Room}
+
+\textbf{Requirements:} R-01, R-15, R-16, R-17, R-19.
+\textbf{Steps:} (1) The vacuum cleans Room~2 with Room~1 next.
+(2) Room~2 finishes; the remaining list becomes Room~1. (3) A enters
+Room~1 before the vacuum does. (4) The cleaning agent proposes
+keeping the plan; the noise agent proposes returning to the dock.
+(5) The LLM, or the fallback, chooses; with ``return'' the vacuum is
+sent to the dock once and Room~1 is kept. (6) While Room~1 is
+occupied or unknown, the start is held without asking the LLM.
+(7) When Room~1 is reported empty with current evidence, only Room~1
+is started; after its completion result the routine is finished.
+\textbf{Run:} \fld{python -m orchestrator.demo} (fallback) or with
+\texttt{-{}-llm}; check the t1 conflict, the held starts, and the t6
+command.
+\textbf{Evidence:} Fig.~\ref{fig:trace} (t1, t2--t5, t6, t7) and the
+tests in Table~\ref{tab:uctests}, including a refused start whose
+retry still contains only Room~1, the ``keep plan'' branch, and an
+invalid LLM selection. Fig.~\ref{fig:sim}(a) visualizes steps
+(3)--(5) and Fig.~\ref{fig:sim}(c) step (7).
+
+\subsection{Use Case 2: Quiet Coordination of the Washer}
+
+\textbf{Requirements:} R-02, R-15, R-17.
+\textbf{Steps:} (1) The washer runs in normal mode. (2) A enters
+Room~1, which the laundry room influences. (3) The noise agent's
+disturbance probability passes the threshold and it proposes the
+low-noise mode; the cycle is not stopped. (4) When Room~1 becomes
+empty, the normal mode is restored.
+\textbf{Run:} \fld{python -m orchestrator.demo}; check the washer
+commands at t1 and t6.
+\textbf{Evidence:} Fig.~\ref{fig:trace} (t1, t6); Table~\ref{tab:uctests};
+visualization in Fig.~\ref{fig:sim}(a) and (c).
+
+\subsection{Use Case 3: Sleep Question and Answer}
+
+\textbf{Requirements:} R-02, R-14, R-27.
+\textbf{Steps:} (1) The World Model reports A as resting with
+confirmation. (2) The lighting agent proposes a question and the
+Orchestrator publishes it to the Room~1 Node with a request ID. The
+question uses the resident's configured display name; the standalone
+fixture has none for A, so the label ``A'' is spoken
+(Fig.~\ref{fig:trace}). (3) The Node plays it, listens, and returns the
+transcript. (4) A clear ``yes'' closes the curtain and turns the light
+off; ``no'', an ambiguous reply, or no response changes nothing.
+(5) Later snapshots of the same rest episode do not repeat the
+question.
+\textbf{Run:} \fld{python -m orchestrator.demo}, and again with
+\texttt{-{}-reply none}; compare the light and curtain commands after t2.
+\textbf{Evidence:} Fig.~\ref{fig:trace} (t2, t3--t4);
+Table~\ref{tab:uctests}. On the Node side, the voice session (wake
+phrase, command, and reply listening) is covered by
+\fld{tests/test_voice_session.py} in \fld{eyear-node}; with the
+physical Node the question was played and the spoken answer
+recognized. Visualization in Fig.~\ref{fig:sim}(b).
+
+\subsection{Use Case 4: Direct Voice Command}
+
+\textbf{Requirements:} R-03, R-17, R-27.
+\textbf{Steps:} (1) A says the wake phrase and ``turn on the light''.
+(2) The Node sends the command text; if A's face is not visible, a
+recognized voice can supply A's identity to the room state. (3) The
+Orchestrator checks the Node, the confidence, and the sentence, and
+turns on the Room~1 light; the curtain stays closed. (4) The Node
+speaks an acknowledgement, which includes a name only when exactly one
+identified resident is in the room; the command message itself does not
+identify the speaker. (5) Automatic changes to the light
+are suppressed for 30 minutes. Negated, questioning, or multi-action
+sentences are not executed and the Node asks again.
+\textbf{Run:} \fld{python -m orchestrator.demo}; check the t5
+voice command: only the light is switched on.
+\textbf{Evidence:} Fig.~\ref{fig:trace} (t5); Table~\ref{tab:uctests};
+\fld{tests/test_speaker_id.py} and \fld{tests/test_fusion.py} in
+\fld{eyear-node}.
+
+\subsection{Use Case 5: Preference-Based Air Conditioning}
+
+\textbf{Requirements:} R-15, R-13.
+\textbf{Steps:} (1) B alone in the living room (26$^\circ$C preferred):
+target 26$^\circ$C toward B. (2) A joins (24$^\circ$C preferred): target
+25$^\circ$C, airflow toward A, who prefers the cooler setting. (3) A
+alone in Room~1: the Room~1 AC is switched on with airflow toward A;
+its target is already 24$^\circ$C in the scenario, so no new target
+command is needed. The AC is switched off when Room~1 is empty.
+\textbf{Run:} \fld{python -m orchestrator.demo}; check the AC
+commands at t0, t1, t6, and t7.
+\textbf{Evidence:} Fig.~\ref{fig:trace} (t0, t1, t6, t7); Table~\ref{tab:uctests};
+visualization in Fig.~\ref{fig:sim}(d).
+
+\subsection{Use Case 6: Operator Control and Decision Trace}
+
+\textbf{Requirements:} R-03, R-19, R-24.
+\textbf{Steps:} (1) The operator sends \fld{pause} to
+\fld{/v1/control}; automatic commands are recorded as PAUSED while
+direct commands still run. (2) \fld{resume} decides again at once if
+the last snapshot is recent. (3) \fld{reset} clears the central state.
+(4) \fld{GET /v1/decisions} returns each decision with proposals,
+conflicts, choices, arbitration mode, commands, and rejections.
+\textbf{Run:} start \fld{python -m orchestrator.server}; register
+the session by sending only the \fld{home_id}, \fld{world_session_id},
+and \fld{clock_mode} of \fld{examples/scenario/snapshot_t0.json} to
+\fld{POST /v2/world/sessions} (201); send \fld{{"action": "pause"}}
+to \fld{POST /v1/control} (200); post the snapshot to
+\fld{POST /v2/world/snapshots} (202); \fld{GET /v1/decisions} then
+shows no commands and three actions rejected with reason PAUSED.
+On the server, the same endpoints are reachable only from the
+instance itself (port 8765 is closed).
+\textbf{Evidence:} Table~\ref{tab:uctests}; example records in
+\fld{examples/scenario/}.
+
+\subsection{Use Case 7: Invalid and Uncertain Input}
+
+\textbf{Requirements:} R-12, R-13, R-24, R-26.
+\textbf{Steps:} (1) A snapshot with an unknown field, a missing
+reference, or a person in an empty room is rejected (422). (2) An
+unregistered session or an older revision is refused (409). (3) A
+device with outdated state is not commanded. (4) An unsupported
+action or out-of-range temperature is rejected. (5) Voice messages
+from an unregistered Node, from the wrong room, or duplicated are
+ignored.
+\textbf{Run:} with the service running, post a copy of
+\fld{examples/snapshot_t2.json} with one added unknown field to
+\fld{POST /v2/world/snapshots}: 422. Post the unchanged file before
+registering its session with \fld{POST /v2/world/sessions}: 409.
+\textbf{Evidence:} Table~\ref{tab:uctests}.
+
+\subsection{Use Case 8: Recorded Node Stream through the Integrated Services}
+
+\textbf{Requirements:} R-11, R-13, R-22, R-23, R-29.
+\textbf{Steps:} (1) The broker, World Model service, appliance
+simulator, and Orchestrator (with \fld{DEVICE_TRANSPORT=mqtt}) run on
+the server or on one laptop. The physical Room~1 Node is stopped, so
+that only the recording publishes Room~1 state. (2) With the broker
+credentials in \fld{EYEAR_MQTT_USER} and \fld{EYEAR_MQTT_PASSWORD}, two
+processes are started first, each in its own terminal:
+\texttt{python -m publisher.fake\_voice -{}-mqtt <broker> -{}-room room1}
+answers the sleep question, because the skipped room has no scripted
+voice, and \texttt{python -m publisher.fake\_sender -{}-mqtt <broker>
+-{}-skip room1} publishes the other rooms; Room~2 must be reported empty
+for the cleaning start. (3) Then the recorded Room~1 stream is replayed
+with \texttt{python -m recorder.replay}, the file
+\brk{recorder/samples/2026-11-19_room1_rest_passerby.jsonl}, and
+\texttt{-{}-mqtt <broker>}; the replay runs until the recording ends.
+(4) The World Model fuses the rooms and sends snapshots; the
+Orchestrator asks the sleep question once, and the scripted ``yes''
+leads to the curtain and light commands and their completed results.
+(5) When the resident leaves, Room~1 becomes empty, the AC is switched
+off, and cleaning starts and is reported completed.
+\textbf{Run:} on the host of the Orchestrator,
+\texttt{curl -s http://127.0.0.1:8765/v1/decisions} lists the decision
+records, and \texttt{mosquitto\_sub -t eyear/v0/\# -v} on the broker
+shows the messages (on the server, the internal listener with
+\texttt{-p 1884}).
+\textbf{Evidence:} the local replay and local appliance integration runs
+in Section~\ref{sec:impl-test}; on the server, only the question and a
+short answer with the physical Node have been observed so far.
+
+\subsection{Requirement Coverage}
+
+Table~\ref{tab:trace} maps the requirements to the specification and
+to the evidence available now.
+
+\section{Discussion}
+\label{sec:discussion}
+
+The hardest part of the project was not any single model but making
+four separately developed programs agree. Each member owned a
+repository, and the messages between them changed several times: the
+Node schema moved from version 0.1 to 0.2 to add a boot identifier and
+a status topic, and the snapshot contract was rewritten as
+WorldSnapshot 2.0 when the agents needed evidence freshness, routines,
+and device capabilities. We learned to write every interface as a
+versioned schema with example messages and to test each module against
+those examples, so that a change on one side showed up as a failing
+test instead of a surprise during integration. Because our schedules
+rarely overlapped, we used a shared repository with one message file
+per member (``inbox''): each request named the commit, the needed
+action, and whether a reply was required. This was slower than talking
+but left a record that we could search when the same question
+returned.
+
+Integration also revealed problems that no unit test had shown. The
+first end-to-end run asked the same sleep question twice, because the
+World Model gave a person a new ID when the face was recognized after
+the person had already lain down; the fix belonged to a different
+module from the one that showed the symptom. Snapshots were rejected
+when laptop clocks differed by a few seconds, campus Wi-Fi blocked
+connections between our laptops, and every session began with starting
+four programs by hand. Moving the broker and central services to one
+EC2 server with automatic deployment solved the connectivity problem
+and let each member test at any time, but it created a new risk: a push
+to a main branch now restarts a live service, so we agreed to
+experiment on branches and to freeze deployment during rehearsals and
+the demonstration.
+
+The physical sensors needed more care than expected. The two radars
+interfered when mounted side by side, the presence radar detected
+people behind the wall and behind itself, and a motionless person
+lying two meters away was sometimes lost entirely. Rather than adding
+hardware, we wrote explicit rules (presence alone may keep but not
+start occupancy; a lying person leaves only after movement toward the
+door) and documented them as limitations.
+
+Several things remain to improve. The application does not yet send
+operator controls, and the World Model still reads residents'
+profiles from a file instead of the endpoint the application backend
+now offers. End-to-end response latency has not yet been
+measured, the learned models were evaluated only on synthetic
+households, and messages are not encrypted. Two known defects remain:
+a question addressed to a person whose identity is still unknown uses
+the raw label ``UNKNOWN'' instead of omitting the name, and the washer
+switched between low-noise and normal modes every 13--17 seconds when
+Room~1 occupancy fluctuated in one run, which calls for a hold time
+before restoring the normal mode. Limiting the LLM to choosing among
+the agents' options made the behavior testable and kept a deterministic
+fallback for every conflict, and we would keep that design.
+
+\section*{Scope and Verification Status}
+
+This document specifies an academic prototype rather than
+LG-approved product requirements or completed experimental results.
+The evidence above is limited to the stated scope: one physical Node
+in Room~1, simulated rooms and appliances, synthetic training data,
+local runs of the integrated services with a recorded Node stream, and a
+server run with the physical Node limited to the sleep question and a
+short answer, and face and voice enrollment from the application on the
+physical Node. A complete rehearsal of t0--t7 with the physical Node, live speech,
+and the live LLM, latency measurement, and the preference and control
+connections of the application remain
+before the public demonstration.
+
+\FloatBarrier
+\begin{thebibliography}{20}
+
+\bibitem{lg2024}
+LG Electronics,
+``LG to Introduce Exciting Vision for Future Living with
+LG AI Home Innovations at IFA 2024,''
+LG USA Press Release, Sep. 5, 2024.
+[Online]. Available:
+\url{https://www.lg.com/us/lg-to-introduce-exciting-vision-for-future-living-with-lg-ai-home-innovations-at-ifa-2024}.
+
+\bibitem{esphome_ld2450}
+ESPHome,
+``LD2450 Sensor,''
+ESPHome Documentation.
+[Online]. Available:
+\url{https://esphome.io/components/sensor/ld2450/}.
+
+\bibitem{hlk_ld2410c}
+Shenzhen Hi-Link Electronic Co., Ltd.,
+``HLK-LD2410C Human Presence Motion Module User Manual,''
+ver. V1.00, Nov. 7, 2022.
+[Online]. Available:
+\url{https://www.hestore.eu/en/prod_getfile.php?id=17796}
+(distributor-hosted manufacturer manual).
+
+\bibitem{mediapipe}
+Google,
+``MediaPipe Solutions Guide,''
+Google AI Edge Documentation.
+[Online]. Available:
+\url{https://developers.google.com/mediapipe}.
+
+\bibitem{blazepose}
+V. Bazarevsky, I. Grishchenko, K. Raveendran, T. Zhu,
+F. Zhang, and M. Grundmann,
+``BlazePose: On-device real-time body pose tracking,''
+arXiv preprint arXiv:2006.10204, 2020.
+
+\bibitem{arcface}
+J. Deng, J. Guo, N. Xue, and S. Zafeiriou,
+``ArcFace: Additive angular margin loss for deep face recognition,''
+in \emph{Proc. IEEE/CVF Conf. Computer Vision and
+Pattern Recognition (CVPR)}, 2019.
+
+\bibitem{campp}
+H. Wang, S. Zheng, Y. Chen, L. Cheng, and Q. Chen,
+``CAM++: A fast and efficient network for speaker verification
+using context-aware masking,''
+in \emph{Proc. Interspeech}, 2023.
+
+\bibitem{sherpa}
+k2-fsa,
+``sherpa-onnx: Speech recognition, speaker identification, and
+text-to-speech with ONNX Runtime.''
+[Online]. Available:
+\url{https://github.com/k2-fsa/sherpa-onnx}.
+
+\bibitem{mobileclip}
+P. K. A. Vasu, H. Pouransari, F. Faghri,
+R. Vemulapalli, and O. Tuzel,
+``MobileCLIP: Fast image-text models through multi-modal
+reinforced training,''
+in \emph{Proc. IEEE/CVF Conf. Computer Vision and
+Pattern Recognition (CVPR)}, 2024.
+
+\bibitem{mobileclip2}
+F. Faghri, P. K. A. Vasu, C. Koc, V. Shankar, A. Toshev,
+O. Tuzel, and H. Pouransari,
+``MobileCLIP2: Improving multi-modal reinforced training,''
+\emph{Trans. Machine Learning Research (TMLR)}, 2025.
+[Online]. Available: \url{https://arxiv.org/abs/2508.20691}.
+
+\bibitem{clip}
+A. Radford \emph{et al.},
+``Learning transferable visual models from natural
+language supervision,''
+in \emph{Proc. Int. Conf. Machine Learning (ICML)}, 2021.
+
+\bibitem{yamnet}
+Google,
+``YAMNet: audio event classifier trained on AudioSet,''
+TensorFlow Models repository.
+[Online]. Available:
+\url{https://github.com/tensorflow/models/tree/master/research/audioset/yamnet}.
+
+\bibitem{whisper}
+A. Radford, J. W. Kim, T. Xu, G. Brockman,
+C. McLeavey, and I. Sutskever,
+``Robust speech recognition via large-scale weak supervision,''
+in \emph{Proc. Int. Conf. Machine Learning (ICML)}, 2023.
+
+\bibitem{mqtt}
+OASIS,
+``MQTT Version 3.1.1,''
+OASIS Standard, 2014.
+[Online]. Available:
+\url{https://docs.oasis-open.org/mqtt/mqtt/v3.1.1/os/mqtt-v3.1.1-os.html}.
+
+\bibitem{mosquitto}
+Eclipse Foundation,
+``Eclipse Mosquitto: an open source MQTT broker.''
+[Online]. Available:
+\url{https://mosquitto.org}.
+
+\bibitem{pydantic}
+Pydantic,
+``Pydantic Documentation.''
+[Online]. Available:
+\url{https://docs.pydantic.dev}.
+
+\bibitem{openai_struct}
+OpenAI,
+``Structured Outputs,''
+OpenAI Platform Documentation.
+[Online]. Available:
+\url{https://platform.openai.com/docs/guides/structured-outputs}.
+
+\bibitem{sklearn}
+F. Pedregosa \emph{et al.},
+``Scikit-learn: Machine learning in Python,''
+\emph{J. Machine Learning Research},
+vol. 12, pp. 2825--2830, 2011.
+
+\bibitem{ec2}
+Amazon Web Services,
+``Amazon EC2 Documentation.''
+[Online]. Available:
+\url{https://docs.aws.amazon.com/ec2/}.
+
+\bibitem{ec2price}
+Amazon Web Services,
+``Amazon EC2 On-Demand Pricing.''
+[Online]. Available:
+\url{https://aws.amazon.com/ec2/pricing/on-demand/}.
+
+\end{thebibliography}
+
+\end{document}
