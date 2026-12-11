@@ -1,0 +1,55 @@
+[project]
+name = "eyear-node"
+version = "0.2.0"
+description = "EYEAR Node: room-level sensing, local perception, and voice I/O"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "pydantic>=2.7",
+    "paho-mqtt>=2.0",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "jsonschema>=4"]
+# 카메라 처리. mediapipe 1.x는 예전 mp.solutions가 없고 Tasks API만 있음
+vision = [
+    "numpy>=2",
+    "opencv-python>=5.0",
+    "mediapipe>=1.2",
+    "insightface>=2.1",
+    "onnxruntime>=1.31",
+]
+# 마이크·소리 분류·음성 인식
+audio = [
+    "numpy>=2",
+    "mediapipe>=1.2",          # 소리 분류 (YAMNet)
+    "sounddevice>=0.5",
+    "webrtcvad-wheels>=2.0",
+    "faster-whisper>=1.2",
+]
+
+# 레이더 (LD2450, LD2410C) 시리얼 연결
+radar = ["pyserial>=3.5"]
+# 목소리로 누구인지 (화자 식별). onnxruntime 방식이라 torch 불필요 (SpeechBrain은 torchaudio가 지금 torch와 안 맞아 보류)
+speaker = ["sherpa-onnx>=2.0"]
+# 앱 등록 서버(enroll/): 앱 녹음(m4a 등)을 16kHz로 풀기. 얼굴은 vision, 목소리 특징값은 speaker도 필요
+enroll = ["av>=12"]
+# 휴식(RESTING) 판단용 MobileCLIP. 무거워서 따로 둠 (실제 Node에만 필요, 팀원은 설치 불필요)
+resting = [
+    "torch>=2.5",
+    "open_clip_torch>=3.0",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["schema*", "publisher*", "vision*", "audio*", "radar*", "fusion*", "recorder*", "enroll*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+# 실제 모델을 쓰는 느린 테스트는 기본으로 건너뜀: pytest -m slow 로 실행
+addopts = "-m 'not slow'"
+markers = ["slow: 실제 모델을 불러오는 느린 테스트"]

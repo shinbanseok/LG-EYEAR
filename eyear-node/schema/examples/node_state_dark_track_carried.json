@@ -1,0 +1,50 @@
+{
+  "schema_version": "0.2",
+  "event_id": "00000000-0000-4000-8000-000000000003",
+  "boot_id": "b0000000-0000-4000-8000-000000000001",
+  "node_id": "node_room1",
+  "room_id": "room1",
+  "timestamp": "2026-10-30T22:01:10+09:00",
+  "seq": 3,
+  "event_type": "STATE_CHANGE",
+  "changes": [
+    {
+      "type": "LIGHT_CHANGED",
+      "track_id": null
+    },
+    {
+      "type": "IDENTITY_CHANGED",
+      "track_id": 1
+    },
+    {
+      "type": "POSTURE_CHANGED",
+      "track_id": 1
+    }
+  ],
+  "occupancy": {
+    "state": "OCCUPIED",
+    "confidence": 0.85
+  },
+  "persons": [
+    {
+      "track_id": 1,
+      "identity": "MEMBER_D",
+      "identity_confidence": 0.75,
+      "identity_source": "TRACK_CARRIED",
+      "posture": "UNKNOWN",
+      "posture_confidence": 0.0,
+      "motion": "STILL",
+      "activity": "RESTING",
+      "activity_confidence": 0.7,
+      "position": {
+        "x": 2.4,
+        "y": 2.67
+      }
+    }
+  ],
+  "audio": {
+    "context": "SILENT",
+    "confidence": 0.85
+  },
+  "light": "DARK"
+}

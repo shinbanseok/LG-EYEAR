@@ -1,0 +1,78 @@
+# 마이크·스피커 처리 설정. 시연 공간(침대 거리 약 2m)에서 팀원 목소리로 맞춘 값.
+
+mic:
+  device: null               # null이면 기본 입력 장치. 장치 목록: python -m audio.listen --devices
+
+tts:
+  voice: Yuna                # macOS 한국어 음성 (say -v '?' | grep ko_KR)
+  mute_tail_seconds: 0.3     # 말을 끝낸 뒤에도 이 시간 동안 마이크 입력 무시 (스피커 잔향)
+
+vad:
+  aggressiveness: 2          # 0~3. 높을수록 말소리로 보는 기준이 엄격 (잡음에 덜 반응)
+  start_frames: 3            # 30ms 단위 말소리가 이만큼 연속되면 말 시작
+  pre_roll_ms: 300           # 말 시작 직전 소리도 포함 (첫 음절 잘림 방지)
+  end_silence_ms: 800        # 이만큼 조용하면 말 끝
+  min_speech_ms: 250         # 이보다 짧은 말소리는 버림 (기침, 딸깍 소리)
+  max_segment_seconds: 10    # 말이 이보다 길면 끊어서 처리
+
+stt:
+  model: small               # faster-whisper 모델 (tiny / base / small / medium / large-v3-turbo)
+  compute_type: int8
+  beam_size: 5
+  vad_filter: true           # Whisper 내장 VAD로 한 번 더 걸러 무음 환각 방지
+  pad_seconds: 0.3           # 인식 전에 앞뒤로 붙이는 무음. 짧은 대답("응") 인식이 안정됨
+  # 2026-11-11 실측 (침대 약 2m, 녹음 5개 비교): 작은 소리를 키우고 예상 대답 힌트를 주면 small 모델로 5/5 정답
+  # (지금까지는 침대의 "응"을 놓침). large-v3-turbo도 5/5지만 3.2초로 5배 느림. 잡음에서 지어내는 것은 둘 다 없었음
+  gain: true                 # 인식 전에 소리를 키움 (가장 큰 값을 gain_peak로, 최대 max_gain배)
+  gain_peak: 0.5             # -6 dBFS
+  max_gain: 30
+  reply_hint: "응. 아니. 네. 아니요. 그래. 응, 잘게."   # 질문의 대답을 들을 때만 주는 힌트 (하이 엘지 명령에는 안 씀)
+  hallucinations:            # Whisper가 무음·잡음에서 자주 지어내는 문장 → 인식 결과 없음으로 처리 (공백·문장부호 무시)
+    - 시청해주셔서감사합니다
+    - 구독과좋아요
+    - 다음영상에서만나요
+    - mbc뉴스
+    - 자막제공
+
+wakeword:
+  # 인식 텍스트에서 찾을 "하이 엘지" 변형 (공백·문장부호 무시, 영문은 소문자로 비교)
+  # 2026-11-06 실측: TTS 음성 → "high lg", "Hi LG", "하이예지" / 사용자 목소리 → "하이 LG", "하이 연기"
+  phrases:
+    - 하이엘지
+    - 하이lg
+    - highlg
+    - hilg
+    - 하이예지
+    - 하이연기
+  follow_up_seconds: 5       # "하이 엘지"만 말했을 때, 이 시간 안에 시작한 다음 발화를 명령으로 받음
+
+classifier:
+  # 소리 환경 분류 (YAMNet, 사전 학습 521종) → audio.context. 1초마다 판단, 최근 vote_windows개 중 다수결
+  model_path: data/models/yamnet.tflite
+  window_seconds: 1.0
+  vote_windows: 3
+  min_score: 0.2             # 대표 라벨 점수가 이보다 낮으면 그 종류로 보지 않음
+  silent_below_dbfs: -55     # 소리 크기가 이보다 작으면 SILENT (실측 후 조정: python -m audio.classifier)
+  loud_above_dbfs: -20       # 이보다 큰데 말·음악·TV가 아니면 LOUD_NOISE
+  level_confidence: 0.8      # 소리 크기만으로 정한 값(SILENT, LOUD_NOISE)의 신뢰도
+  # 우리 값 ← YAMNet 라벨 (이름이 정확해야 함. 틀리면 실행 시 오류). LOUD_NOISE·UNKNOWN은 규칙으로 정함
+  labels:
+    SPEECH: [Speech, "Child speech, kid speaking", "Narration, monologue", Whispering]
+    CONVERSATION: [Conversation, Chatter, "Hubbub, speech noise, speech babble"]
+    MUSIC: [Music, Musical instrument, Singing, Song, Vocal music, Background music, Pop music,
+            Piano, Guitar, Drum, Orchestra]
+    TV: [Television]
+    SILENT: [Silence]
+
+speaker:
+  # 화자 식별 (목소리로 누구인지). audio/speaker_id.py. 모델 파일이나 등록된 목소리가 없으면 자동으로 꺼짐
+  # 등록: python -m audio.enroll_voice --name MEMBER_D   (녹음은 저장하지 않고 특징값만 data/voices/에)
+  enabled: true
+  model_path: data/models/speaker/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx
+  voices_dir: data/voices
+  # 2026-11-23 합성 음성 8개로 동작 확인: 1.9초 명령 같은 목소리 0.79~0.89 / 다른 목소리 최대 0.58.
+  # 사람 목소리·침대 거리로 다시 잴 것 (python -m audio.enroll_voice --test)
+  threshold: 0.65            # 가장 비슷한 사람의 유사도가 이보다 낮으면 UNKNOWN
+  margin: 0.05               # 1등과 2등 차이가 이보다 작으면 UNKNOWN
+  min_seconds: 1.0           # 이보다 짧은 말("응")은 판단하지 않음 (0.5초는 같은 사람·다른 사람이 겹침)
+  hold_seconds: 30           # 목소리로 확인한 신원을 방 상태(identity_source: VOICE)에 쓰는 시간

@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+*.egg-info/
+*.nosync
+# 실행 결과물
+out/
+*.jsonl
+# 재생 예시 기록은 올림 (의미 정보만, 원본 영상·음성 없음)
+!recorder/samples/*.jsonl
+# 얼굴 임베딩 등 개인 데이터
+data/
+.DS_Store
+# Claude Code 작업 지시·개인 설정 (각자 로컬에만 둠)
+CLAUDE.md
+.claude/
