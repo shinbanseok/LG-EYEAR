@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+sim/media/*
+!sim/media/present.mp4
+.DS_Store
+*.egg-info/
+.pytest_cache/
+.env
+dist/
+build/
