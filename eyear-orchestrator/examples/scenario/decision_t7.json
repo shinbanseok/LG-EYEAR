@@ -1,0 +1,142 @@
+{
+  "plan_id": "653c1ddb-2676-4371-bb77-edbc959c107c",
+  "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+  "world_revision": 121,
+  "decided_at": "2026-11-13T22:56:10+09:00",
+  "trigger": "snapshot",
+  "proposals": [
+    {
+      "agent": "cleaning",
+      "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+      "world_revision": 121,
+      "actions": [],
+      "restrictions": [],
+      "keeps": [],
+      "questions": [],
+      "scores": {
+        "urgency:room2": 0.085,
+        "urgency:room1": 0.073
+      },
+      "reasons": [],
+      "model": "poly2_linear@0.2"
+    },
+    {
+      "agent": "noise",
+      "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+      "world_revision": 121,
+      "actions": [],
+      "restrictions": [],
+      "keeps": [],
+      "questions": [],
+      "scores": {
+        "disturb:washer_01:living": 0.333
+      },
+      "reasons": [],
+      "model": "mlp@0.2"
+    },
+    {
+      "agent": "temperature",
+      "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+      "world_revision": 121,
+      "actions": [
+        {
+          "device_id": "ac_living",
+          "action": "set_target_temperature",
+          "params": {
+            "target_c": 25.0
+          },
+          "reason": "PREFERENCE_person_b+person_a"
+        },
+        {
+          "device_id": "ac_living",
+          "action": "set_airflow_target",
+          "params": {
+            "person_id": "person_a"
+          },
+          "reason": "PREFERS_COOLER"
+        }
+      ],
+      "restrictions": [],
+      "keeps": [],
+      "questions": [],
+      "scores": {
+        "target:ac_living": 25.0
+      },
+      "reasons": [],
+      "model": "linear_elasticnet@0.2"
+    },
+    {
+      "agent": "lighting",
+      "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+      "world_revision": 121,
+      "actions": [],
+      "restrictions": [],
+      "keeps": [],
+      "questions": [],
+      "scores": {},
+      "reasons": [],
+      "model": "hist_gradient_boosting@0.2"
+    }
+  ],
+  "accepted": [
+    {
+      "device_id": "ac_living",
+      "action": "set_target_temperature",
+      "params": {
+        "target_c": 25.0
+      },
+      "reason": "PREFERENCE_person_b+person_a"
+    },
+    {
+      "device_id": "ac_living",
+      "action": "set_airflow_target",
+      "params": {
+        "person_id": "person_a"
+      },
+      "reason": "PREFERS_COOLER"
+    }
+  ],
+  "conflicts": [],
+  "choices": [],
+  "arbitration": "none",
+  "commands": [
+    {
+      "schema_version": "2.0",
+      "command_id": "cf9d62ed-b73c-40f2-9850-fc40557307d5",
+      "plan_id": "653c1ddb-2676-4371-bb77-edbc959c107c",
+      "issued_at": "2026-11-13T22:56:10+09:00",
+      "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+      "based_on_revision": 121,
+      "device_id": "ac_living",
+      "action": "set_target_temperature",
+      "params": {
+        "target_c": 25.0
+      },
+      "reason_codes": [
+        "PREFERENCE_person_b+person_a",
+        "snapshot"
+      ]
+    },
+    {
+      "schema_version": "2.0",
+      "command_id": "913dbbc2-6612-4b90-8912-71d3e9ee1cf1",
+      "plan_id": "653c1ddb-2676-4371-bb77-edbc959c107c",
+      "issued_at": "2026-11-13T22:56:10+09:00",
+      "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+      "based_on_revision": 121,
+      "device_id": "ac_living",
+      "action": "set_airflow_target",
+      "params": {
+        "person_id": "person_a"
+      },
+      "reason_codes": [
+        "PREFERS_COOLER",
+        "snapshot"
+      ]
+    }
+  ],
+  "rejected": [],
+  "speech": [],
+  "summary": "",
+  "undelivered": []
+}

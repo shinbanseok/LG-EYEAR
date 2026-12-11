@@ -1,0 +1,110 @@
+{
+  "plan_id": "1c9f9149-0a6f-482a-8a7f-b752bebd14b9",
+  "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+  "world_revision": 116,
+  "decided_at": "2026-11-13T22:50:05+09:00",
+  "trigger": "snapshot",
+  "proposals": [
+    {
+      "agent": "cleaning",
+      "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+      "world_revision": 116,
+      "actions": [
+        {
+          "device_id": "vacuum_01",
+          "action": "start_cleaning",
+          "params": {
+            "room_ids": [
+              "room1"
+            ],
+            "mode": "normal"
+          },
+          "reason": "ROUTINE_DUE:daily_clean_20261113_evening"
+        }
+      ],
+      "restrictions": [],
+      "keeps": [],
+      "questions": [],
+      "scores": {
+        "urgency:room2": 0.092,
+        "urgency:room1": 0.702
+      },
+      "reasons": [],
+      "model": "poly2_linear@0.2"
+    },
+    {
+      "agent": "noise",
+      "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+      "world_revision": 116,
+      "actions": [],
+      "restrictions": [
+        {
+          "device_id": "vacuum_01",
+          "action": "start_cleaning",
+          "room_id": "room1",
+          "strength": "strong",
+          "reason": "ROOM_OCCUPIED"
+        }
+      ],
+      "keeps": [],
+      "questions": [],
+      "scores": {
+        "disturb:washer_01:room1": 0.716,
+        "disturb:washer_01:living": 0.193
+      },
+      "reasons": [],
+      "model": "mlp@0.2"
+    },
+    {
+      "agent": "temperature",
+      "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+      "world_revision": 116,
+      "actions": [],
+      "restrictions": [],
+      "keeps": [],
+      "questions": [],
+      "scores": {
+        "target:ac_room1": 24.0,
+        "target:ac_living": 26.0
+      },
+      "reasons": [],
+      "model": "linear_elasticnet@0.2"
+    },
+    {
+      "agent": "lighting",
+      "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+      "world_revision": 116,
+      "actions": [],
+      "restrictions": [],
+      "keeps": [],
+      "questions": [],
+      "scores": {},
+      "reasons": [],
+      "model": "hist_gradient_boosting@0.2"
+    }
+  ],
+  "accepted": [],
+  "conflicts": [],
+  "choices": [],
+  "arbitration": "none",
+  "commands": [],
+  "rejected": [
+    {
+      "action": {
+        "device_id": "vacuum_01",
+        "action": "start_cleaning",
+        "params": {
+          "room_ids": [
+            "room1"
+          ],
+          "mode": "normal"
+        },
+        "reason": "ROUTINE_DUE:daily_clean_20261113_evening"
+      },
+      "reason": "WAIT_UNTIL_EMPTY:room1(ROOM_OCCUPIED)"
+    }
+  ],
+  "speech": [],
+  "summary": "",
+  "undelivered": []
+}

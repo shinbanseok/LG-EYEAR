@@ -1,0 +1,186 @@
+{
+  "plan_id": "d45054b3-c2be-4673-a8ea-4935040ceec2",
+  "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+  "world_revision": 117,
+  "decided_at": "2026-11-13T22:55:20+09:00",
+  "trigger": "snapshot",
+  "proposals": [
+    {
+      "agent": "cleaning",
+      "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+      "world_revision": 117,
+      "actions": [
+        {
+          "device_id": "vacuum_01",
+          "action": "start_cleaning",
+          "params": {
+            "room_ids": [
+              "room1"
+            ],
+            "mode": "normal"
+          },
+          "reason": "ROUTINE_DUE:daily_clean_20261113_evening"
+        }
+      ],
+      "restrictions": [],
+      "keeps": [],
+      "questions": [],
+      "scores": {
+        "urgency:room2": 0.086,
+        "urgency:room1": 0.702
+      },
+      "reasons": [],
+      "model": "poly2_linear@0.2"
+    },
+    {
+      "agent": "noise",
+      "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+      "world_revision": 117,
+      "actions": [
+        {
+          "device_id": "washer_01",
+          "action": "set_mode",
+          "params": {
+            "mode": "normal"
+          },
+          "reason": "PROTECTION_ENDED"
+        }
+      ],
+      "restrictions": [],
+      "keeps": [],
+      "questions": [],
+      "scores": {
+        "disturb:washer_01:living": 0.195
+      },
+      "reasons": [],
+      "model": "mlp@0.2"
+    },
+    {
+      "agent": "temperature",
+      "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+      "world_revision": 117,
+      "actions": [
+        {
+          "device_id": "ac_room1",
+          "action": "set_power",
+          "params": {
+            "power": "off"
+          },
+          "reason": "ROOM_EMPTY"
+        }
+      ],
+      "restrictions": [],
+      "keeps": [],
+      "questions": [],
+      "scores": {
+        "target:ac_living": 26.0
+      },
+      "reasons": [],
+      "model": "linear_elasticnet@0.2"
+    },
+    {
+      "agent": "lighting",
+      "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+      "world_revision": 117,
+      "actions": [],
+      "restrictions": [],
+      "keeps": [],
+      "questions": [],
+      "scores": {},
+      "reasons": [],
+      "model": "hist_gradient_boosting@0.2"
+    }
+  ],
+  "accepted": [
+    {
+      "device_id": "vacuum_01",
+      "action": "start_cleaning",
+      "params": {
+        "room_ids": [
+          "room1"
+        ],
+        "mode": "normal"
+      },
+      "reason": "ROUTINE_DUE:daily_clean_20261113_evening"
+    },
+    {
+      "device_id": "washer_01",
+      "action": "set_mode",
+      "params": {
+        "mode": "normal"
+      },
+      "reason": "PROTECTION_ENDED"
+    },
+    {
+      "device_id": "ac_room1",
+      "action": "set_power",
+      "params": {
+        "power": "off"
+      },
+      "reason": "ROOM_EMPTY"
+    }
+  ],
+  "conflicts": [],
+  "choices": [],
+  "arbitration": "none",
+  "commands": [
+    {
+      "schema_version": "2.0",
+      "command_id": "ca071e99-6c85-4e1f-b007-c5973c119ef0",
+      "plan_id": "d45054b3-c2be-4673-a8ea-4935040ceec2",
+      "issued_at": "2026-11-13T22:55:20+09:00",
+      "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+      "based_on_revision": 117,
+      "device_id": "vacuum_01",
+      "action": "start_cleaning",
+      "params": {
+        "room_ids": [
+          "room1"
+        ],
+        "mode": "normal"
+      },
+      "reason_codes": [
+        "ROUTINE_DUE:daily_clean_20261113_evening",
+        "snapshot"
+      ]
+    },
+    {
+      "schema_version": "2.0",
+      "command_id": "9235ab51-c7ff-4b36-94ce-bc6b8ce6b15e",
+      "plan_id": "d45054b3-c2be-4673-a8ea-4935040ceec2",
+      "issued_at": "2026-11-13T22:55:20+09:00",
+      "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+      "based_on_revision": 117,
+      "device_id": "washer_01",
+      "action": "set_mode",
+      "params": {
+        "mode": "normal"
+      },
+      "reason_codes": [
+        "PROTECTION_ENDED",
+        "snapshot"
+      ]
+    },
+    {
+      "schema_version": "2.0",
+      "command_id": "f148b086-0041-45cf-b97f-508e66d80660",
+      "plan_id": "d45054b3-c2be-4673-a8ea-4935040ceec2",
+      "issued_at": "2026-11-13T22:55:20+09:00",
+      "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+      "based_on_revision": 117,
+      "device_id": "ac_room1",
+      "action": "set_power",
+      "params": {
+        "power": "off"
+      },
+      "reason_codes": [
+        "ROOM_EMPTY",
+        "snapshot"
+      ]
+    }
+  ],
+  "rejected": [],
+  "speech": [],
+  "summary": "",
+  "undelivered": []
+}

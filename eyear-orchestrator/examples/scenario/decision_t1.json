@@ -1,0 +1,255 @@
+{
+  "plan_id": "0422f483-f5f3-4474-9d33-2680a9f91075",
+  "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+  "world_revision": 105,
+  "decided_at": "2026-11-13T21:02:10+09:00",
+  "trigger": "snapshot",
+  "proposals": [
+    {
+      "agent": "cleaning",
+      "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+      "world_revision": 105,
+      "actions": [],
+      "restrictions": [],
+      "keeps": [
+        {
+          "device_id": "vacuum_01",
+          "room_ids": [
+            "room1"
+          ],
+          "reason": "ROUTINE_IN_PROGRESS:daily_clean_20261113_evening"
+        }
+      ],
+      "questions": [],
+      "scores": {
+        "urgency:room2": 0.269,
+        "urgency:room1": 0.764
+      },
+      "reasons": [],
+      "model": "poly2_linear@0.2"
+    },
+    {
+      "agent": "noise",
+      "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+      "world_revision": 105,
+      "actions": [
+        {
+          "device_id": "vacuum_01",
+          "action": "return_to_dock",
+          "params": {},
+          "reason": "NEXT_ROOM_OCCUPIED:room1"
+        },
+        {
+          "device_id": "washer_01",
+          "action": "set_mode",
+          "params": {
+            "mode": "low_noise"
+          },
+          "reason": "NEIGHBOR_OCCUPIED:room1"
+        }
+      ],
+      "restrictions": [],
+      "keeps": [],
+      "questions": [],
+      "scores": {
+        "disturb:vacuum_01:room1": 0.916,
+        "disturb:washer_01:room1": 0.86,
+        "disturb:washer_01:living": 0.251
+      },
+      "reasons": [],
+      "model": "mlp@0.2"
+    },
+    {
+      "agent": "temperature",
+      "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+      "world_revision": 105,
+      "actions": [
+        {
+          "device_id": "ac_room1",
+          "action": "set_power",
+          "params": {
+            "power": "on"
+          },
+          "reason": "ROOM_OCCUPIED"
+        },
+        {
+          "device_id": "ac_room1",
+          "action": "set_airflow_target",
+          "params": {
+            "person_id": "person_a"
+          },
+          "reason": "PREFERS_COOLER"
+        }
+      ],
+      "restrictions": [],
+      "keeps": [],
+      "questions": [],
+      "scores": {
+        "target:ac_room1": 24.0,
+        "target:ac_living": 26.0
+      },
+      "reasons": [],
+      "model": "linear_elasticnet@0.2"
+    },
+    {
+      "agent": "lighting",
+      "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+      "world_revision": 105,
+      "actions": [],
+      "restrictions": [],
+      "keeps": [],
+      "questions": [],
+      "scores": {},
+      "reasons": [],
+      "model": "hist_gradient_boosting@0.2"
+    }
+  ],
+  "accepted": [
+    {
+      "device_id": "washer_01",
+      "action": "set_mode",
+      "params": {
+        "mode": "low_noise"
+      },
+      "reason": "NEIGHBOR_OCCUPIED:room1"
+    },
+    {
+      "device_id": "ac_room1",
+      "action": "set_power",
+      "params": {
+        "power": "on"
+      },
+      "reason": "ROOM_OCCUPIED"
+    },
+    {
+      "device_id": "ac_room1",
+      "action": "set_airflow_target",
+      "params": {
+        "person_id": "person_a"
+      },
+      "reason": "PREFERS_COOLER"
+    },
+    {
+      "device_id": "vacuum_01",
+      "action": "return_to_dock",
+      "params": {},
+      "reason": "NEXT_ROOM_OCCUPIED:room1"
+    }
+  ],
+  "conflicts": [
+    {
+      "conflict_id": "vacuum_01:route",
+      "device_id": "vacuum_01",
+      "description": "청소기 다음 목적지 room1: ROOM_OCCUPIED. 계획 유지 vs 도크 복귀",
+      "options": [
+        {
+          "option_id": "keep_plan",
+          "summary": "계획 유지: 남은 방 ['room1'] 순서대로 계속 청소 (room1에 들어감)",
+          "actions": [],
+          "deferred_rooms": [],
+          "from_agents": [
+            "cleaning"
+          ]
+        },
+        {
+          "option_id": "return_to_dock",
+          "summary": "도크로 복귀해 대기: room1이 확실히 빌 때까지 같은 회차의 남은 방 보류",
+          "actions": [
+            {
+              "device_id": "vacuum_01",
+              "action": "return_to_dock",
+              "params": {},
+              "reason": "NEXT_ROOM_OCCUPIED:room1"
+            }
+          ],
+          "deferred_rooms": [
+            "room1"
+          ],
+          "from_agents": [
+            "noise"
+          ]
+        }
+      ]
+    }
+  ],
+  "choices": [
+    {
+      "conflict_id": "vacuum_01:route",
+      "option_id": "return_to_dock",
+      "reason": "FALLBACK_AVOID_OCCUPIED_ROOM"
+    }
+  ],
+  "arbitration": "fallback",
+  "commands": [
+    {
+      "schema_version": "2.0",
+      "command_id": "77329b59-06d6-4c14-b259-8fbb0feb2a18",
+      "plan_id": "0422f483-f5f3-4474-9d33-2680a9f91075",
+      "issued_at": "2026-11-13T21:02:10+09:00",
+      "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+      "based_on_revision": 105,
+      "device_id": "washer_01",
+      "action": "set_mode",
+      "params": {
+        "mode": "low_noise"
+      },
+      "reason_codes": [
+        "NEIGHBOR_OCCUPIED:room1",
+        "snapshot"
+      ]
+    },
+    {
+      "schema_version": "2.0",
+      "command_id": "9ae27305-c50c-47b2-98f6-49271cd35ec3",
+      "plan_id": "0422f483-f5f3-4474-9d33-2680a9f91075",
+      "issued_at": "2026-11-13T21:02:10+09:00",
+      "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+      "based_on_revision": 105,
+      "device_id": "ac_room1",
+      "action": "set_power",
+      "params": {
+        "power": "on"
+      },
+      "reason_codes": [
+        "ROOM_OCCUPIED",
+        "snapshot"
+      ]
+    },
+    {
+      "schema_version": "2.0",
+      "command_id": "8233502a-9d76-435a-b406-cbbb4dc49046",
+      "plan_id": "0422f483-f5f3-4474-9d33-2680a9f91075",
+      "issued_at": "2026-11-13T21:02:10+09:00",
+      "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+      "based_on_revision": 105,
+      "device_id": "ac_room1",
+      "action": "set_airflow_target",
+      "params": {
+        "person_id": "person_a"
+      },
+      "reason_codes": [
+        "PREFERS_COOLER",
+        "snapshot"
+      ]
+    },
+    {
+      "schema_version": "2.0",
+      "command_id": "d7272fa9-60b3-4be1-8816-fc559c1cca78",
+      "plan_id": "0422f483-f5f3-4474-9d33-2680a9f91075",
+      "issued_at": "2026-11-13T21:02:10+09:00",
+      "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+      "based_on_revision": 105,
+      "device_id": "vacuum_01",
+      "action": "return_to_dock",
+      "params": {},
+      "reason_codes": [
+        "NEXT_ROOM_OCCUPIED:room1",
+        "snapshot"
+      ]
+    }
+  ],
+  "rejected": [],
+  "speech": [],
+  "summary": "LLM 없이 제한을 지키는 선택",
+  "undelivered": []
+}

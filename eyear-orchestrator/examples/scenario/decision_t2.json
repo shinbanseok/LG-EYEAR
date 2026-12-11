@@ -1,0 +1,127 @@
+{
+  "plan_id": "e6a496db-6ac8-4ee0-be2a-99b6699422be",
+  "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+  "world_revision": 110,
+  "decided_at": "2026-11-13T21:04:30+09:00",
+  "trigger": "snapshot",
+  "proposals": [
+    {
+      "agent": "cleaning",
+      "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+      "world_revision": 110,
+      "actions": [
+        {
+          "device_id": "vacuum_01",
+          "action": "start_cleaning",
+          "params": {
+            "room_ids": [
+              "room1"
+            ],
+            "mode": "normal"
+          },
+          "reason": "ROUTINE_DUE:daily_clean_20261113_evening"
+        }
+      ],
+      "restrictions": [],
+      "keeps": [],
+      "questions": [],
+      "scores": {
+        "urgency:room2": 0.265,
+        "urgency:room1": 0.762
+      },
+      "reasons": [],
+      "model": "poly2_linear@0.2"
+    },
+    {
+      "agent": "noise",
+      "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+      "world_revision": 110,
+      "actions": [],
+      "restrictions": [
+        {
+          "device_id": "vacuum_01",
+          "action": "start_cleaning",
+          "room_id": "room1",
+          "strength": "strong",
+          "reason": "ROOM_OCCUPIED_RESTING"
+        }
+      ],
+      "keeps": [],
+      "questions": [],
+      "scores": {
+        "disturb:washer_01:room1": 0.806,
+        "disturb:washer_01:living": 0.149
+      },
+      "reasons": [],
+      "model": "mlp@0.2"
+    },
+    {
+      "agent": "temperature",
+      "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+      "world_revision": 110,
+      "actions": [],
+      "restrictions": [],
+      "keeps": [],
+      "questions": [],
+      "scores": {
+        "target:ac_room1": 24.0,
+        "target:ac_living": 26.0
+      },
+      "reasons": [],
+      "model": "linear_elasticnet@0.2"
+    },
+    {
+      "agent": "lighting",
+      "world_session_id": "592066b1-2467-47d3-a48a-f27b2e567fe7",
+      "world_revision": 110,
+      "actions": [],
+      "restrictions": [],
+      "keeps": [],
+      "questions": [
+        {
+          "kind": "sleep_intent",
+          "person_id": "person_a",
+          "room_id": "room1"
+        }
+      ],
+      "scores": {
+        "sleep:person_a": 0.891
+      },
+      "reasons": [],
+      "model": "hist_gradient_boosting@0.2"
+    }
+  ],
+  "accepted": [],
+  "conflicts": [],
+  "choices": [],
+  "arbitration": "none",
+  "commands": [],
+  "rejected": [
+    {
+      "action": {
+        "device_id": "vacuum_01",
+        "action": "start_cleaning",
+        "params": {
+          "room_ids": [
+            "room1"
+          ],
+          "mode": "normal"
+        },
+        "reason": "ROUTINE_DUE:daily_clean_20261113_evening"
+      },
+      "reason": "WAIT_UNTIL_EMPTY:room1(ROOM_OCCUPIED_RESTING)"
+    }
+  ],
+  "speech": [
+    {
+      "schema_version": "0.1",
+      "command_id": "4eda8cc6-1ef7-4763-97b5-73424fdadfd7",
+      "timestamp": "2026-11-13T21:04:30+09:00",
+      "text": "A님, 주무실 건가요?",
+      "expect_reply": true,
+      "listen_seconds": 5.0
+    }
+  ],
+  "summary": "",
+  "undelivered": []
+}
